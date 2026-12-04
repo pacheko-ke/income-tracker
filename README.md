@@ -6,6 +6,7 @@ Ledgerly is a React/Vite finance tracker. User data is stored in Supabase Postgr
 
 1. Create a Supabase project.
 2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
+   Re-run the latest version of this file after app updates that add database tables or functions; it is written to apply safely to an existing Ledgerly schema.
 3. In Supabase Auth URL settings, allow your local URL (`http://localhost:5173`) and your deployed Vercel URL as redirect URLs.
 4. To enable Google sign-in, enable the Google provider under Supabase Auth providers. Create a Google OAuth web client and add the callback URL shown by Supabase (usually `https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI in Google Cloud. Enter the Google client ID and secret in Supabase—not in this frontend or Vercel.
 5. Copy the project URL and anon/publishable key from Supabase project API settings.
@@ -18,7 +19,13 @@ Ledgerly is a React/Vite finance tracker. User data is stored in Supabase Postgr
 
 7. Run `npm run dev`, then create an account in Ledgerly. If email confirmation is enabled, confirm the email before signing in.
 
+If Ledgerly reports that `public.transactions` is missing from the schema cache, run the full `supabase/schema.sql` file in the SQL Editor for the same project URL configured in the app. If you have just created the tables and the error persists, run `NOTIFY pgrst, 'reload schema';` in the SQL Editor, then retry in Ledgerly.
+
 Do not put a Supabase `service_role` key in this frontend or in any `VITE_` variable. The browser uses only the public anon/publishable key; row-level security ensures each account can access only its own records.
+
+## Debts and lending
+
+The **Debts** sheet tracks money borrowed and money lent, including principal, annual interest rate, term in months, final maturity date, and payment history. Choose flat-rate or reducing-balance interest to generate a monthly installment schedule backwards from the maturity date. Record an actual payment against a schedule installment; principal updates the outstanding balance, while interest is automatically recorded as an expense for borrowed debt or income for money lent. The schedule is a projection; actual interest is entered when recording each payment rather than accrued automatically.
 
 ## Deploy to Vercel
 

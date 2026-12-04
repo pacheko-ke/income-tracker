@@ -21,7 +21,6 @@ import {
   MoreHorizontal,
   Moon,
   Pencil,
-  Play,
   Plus,
   Search,
   ShoppingBag,
@@ -33,18 +32,20 @@ import {
   X,
 } from "lucide-react";
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
+import { createAmortizationSchedule } from "./lib/amortization.js";
 import {
   deleteBudget as deleteBudgetRecord,
   deleteGoal as deleteGoalRecord,
   deleteHolding as deleteHoldingRecord,
-  deleteTransaction as deleteTransactionRecord,
   loadLedger,
   saveBudget as saveBudgetRecord,
   saveCategory as saveCategoryRecord,
   saveCurrency,
+  saveDebt as saveDebtRecord,
   saveGoal as saveGoalRecord,
   saveHolding as saveHoldingRecord,
   saveTransaction as saveTransactionRecord,
+  recordDebtPayment as recordDebtPaymentRecord,
 } from "./lib/ledgerRepository.js";
 import {
   Area,
@@ -81,6 +82,7 @@ const CATEGORY_COLORS = {
   Funds: "#70aaa0",
   Crypto: "#e5a56e",
   Retirement: "#75ae8e",
+  Interest: "#9baba5",
 };
 
 const CURRENCY_OPTIONS = [
@@ -167,6 +169,15 @@ function readStoredData(key, fallback) {
   }
 }
 
+function getLedgerLoadError(error) {
+  const message = error?.message || "";
+  if (error?.code === "PGRST205"
+    || ["public.transactions", "public.debts", "public.debt_payments"].some((table) => message.includes(table) && message.includes("schema cache"))) {
+    return "The Supabase tables are missing or not visible yet. Run the latest supabase/schema.sql in the SQL Editor for the project configured in your environment, then retry.";
+  }
+  return message || "Unable to load your ledger.";
+}
+
 function formatCurrency(value, currency, compact = false) {
   return new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -208,6 +219,7 @@ function App() {
   const [budgets, setBudgets] = useState([]);
   const [goals, setGoals] = useState([]);
   const [holdings, setHoldings] = useState([]);
+  const [debts, setDebts] = useState([]);
   const [currency, setCurrency] = useState("KES");
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -225,9 +237,12 @@ function App() {
   const [typeFilter, setTypeFilter] = useState("All types");
   const [categoryFilter, setCategoryFilter] = useState("All categories");
   const [modalOpen, setModalOpen] = useState(false);
+  const [transactionToEdit, setTransactionToEdit] = useState(null);
   const [budgetModal, setBudgetModal] = useState(null);
   const [goalModal, setGoalModal] = useState(null);
   const [holdingModal, setHoldingModal] = useState(null);
+  const [debtModal, setDebtModal] = useState(null);
+  const [debtPaymentModal, setDebtPaymentModal] = useState(null);
   const [toast, setToast] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
   const [monthlyWrapReplayAvailable, setMonthlyWrapReplayAvailable] = useState(isMonthlyWrapReplayAvailable);
@@ -278,6 +293,7 @@ function App() {
       setBudgets([]);
       setGoals([]);
       setHoldings([]);
+      setDebts([]);
       setCurrency("KES");
       setLedgerLoading(false);
       return () => { active = false; };
@@ -290,6 +306,7 @@ function App() {
     setBudgets([]);
     setGoals([]);
     setHoldings([]);
+    setDebts([]);
     loadLedger(userId)
       .then((ledger) => {
         if (!active) return;
@@ -298,10 +315,11 @@ function App() {
         setBudgets(ledger.budgets);
         setGoals(ledger.goals);
         setHoldings(ledger.holdings);
+        setDebts(ledger.debts);
         setCurrency(ledger.currency);
       })
       .catch((error) => {
-        if (active) setLedgerError(error.message || "Unable to load your ledger.");
+        if (active) setLedgerError(getLedgerLoadError(error));
       })
       .finally(() => {
         if (active) setLedgerLoading(false);
@@ -357,7 +375,7 @@ function App() {
     !budgets.some((budget) => budget.category === category && budget.id !== budgetModal?.id),
   );
   const eligibleGoalTransactions = transactions.filter((transaction) =>
-    transaction.type !== "Expense"
+    transaction.type === "Investment"
     && !goals.some((goal) =>
       goal.id !== goalModal?.id
       && (goal.transactionIds.includes(transaction.id) || transaction.goalId === goal.id),
@@ -473,7 +491,7 @@ function App() {
     () => goals.map((goal) => {
       const current = transactions
         .filter((transaction) =>
-          transaction.type !== "Expense"
+          transaction.type === "Investment"
           && (goal.transactionIds.includes(transaction.id) || transaction.goalId === goal.id),
         )
         .reduce((sum, transaction) => sum + transaction.amount, 0);
@@ -503,23 +521,32 @@ function App() {
     ? ((currentMonth.expenses - previousMonth.expenses) / previousMonth.expenses) * 100
     : null;
 
-  async function handleAddTransaction(transaction) {
-    try {
-      await saveTransactionRecord(userId, transaction);
-      setTransactions((current) => [transaction, ...current]);
-      setModalOpen(false);
-      showToast("Transaction added");
-    } catch (error) {
-      showOperationError("Could not save transaction", error);
-    }
+  function openAddTransaction() {
+    setTransactionToEdit(null);
+    setModalOpen(true);
   }
 
-  async function handleDeleteTransaction(id) {
+  function openEditTransaction(transaction) {
+    setTransactionToEdit(transaction);
+    setModalOpen(true);
+  }
+
+  function closeTransactionModal() {
+    setModalOpen(false);
+    setTransactionToEdit(null);
+  }
+
+  async function handleSaveTransaction(transaction) {
+    const isEditing = transactions.some((item) => item.id === transaction.id);
     try {
-      await deleteTransactionRecord(userId, id);
-      setTransactions((current) => current.filter((transaction) => transaction.id !== id));
+      await saveTransactionRecord(userId, transaction);
+      setTransactions((current) => isEditing
+        ? current.map((item) => item.id === transaction.id ? transaction : item)
+        : [transaction, ...current]);
+      closeTransactionModal();
+      showToast(isEditing ? "Transaction updated" : "Transaction added");
     } catch (error) {
-      showOperationError("Could not delete transaction", error);
+      showOperationError(isEditing ? "Could not update transaction" : "Could not save transaction", error);
     }
   }
 
@@ -605,6 +632,55 @@ function App() {
     }
   }
 
+  async function handleSaveDebt(debt) {
+    const isEditing = debts.some((item) => item.id === debt.id);
+    try {
+      await saveDebtRecord(userId, debt);
+      setDebts((current) => isEditing
+        ? current.map((item) => item.id === debt.id ? debt : item)
+        : [debt, ...current]);
+      setDebtModal(null);
+      showToast(isEditing ? "Loan schedule updated" : "Debt or loan saved");
+    } catch (error) {
+      showOperationError(isEditing ? "Could not update loan schedule" : "Could not save debt or loan", error);
+    }
+  }
+
+  async function handleRecordDebtPayment(payment) {
+    const debt = debts.find((item) => item.id === payment.debtId);
+    if (!debt) {
+      showToast("Could not record payment: debt or loan was not found.");
+      return;
+    }
+
+    try {
+      const interestTransactionId = await recordDebtPaymentRecord(payment);
+      setDebts((current) => current.map((item) => item.id === payment.debtId
+        ? { ...item, payments: [payment, ...(item.payments ?? [])] }
+        : item));
+      if (payment.interestAmount > 0) {
+        setTransactions((current) => [{
+          id: interestTransactionId,
+          debtPaymentId: payment.id,
+          name: `Interest: ${debt.name}`,
+          category: "Interest",
+          type: debt.direction === "Borrowed" ? "Expense" : "Income",
+          amount: payment.interestAmount,
+          cost: 0,
+          date: payment.date,
+          note: payment.note,
+          isPersonTransfer: false,
+          person: "",
+          goalId: "",
+        }, ...current]);
+      }
+      setDebtPaymentModal(null);
+      showToast("Payment recorded");
+    } catch (error) {
+      showOperationError("Could not record payment", error);
+    }
+  }
+
   function exportTransactions() {
     const rows = [
       ["Date", "Name", "Type", "Category", "Amount", "Transaction cost", "Note"],
@@ -683,7 +759,7 @@ function App() {
           <div><strong>Ledgerly</strong><span>Personal finance</span></div>
         </div>
         <nav className="sheet-tabs" aria-label="Workbook sheets">
-          {["Overview", "Transactions", "Analytics", "Budgets", "Goals"].map((page) => (
+          {["Overview", "Transactions", "Analytics", "Budgets", "Goals", "Debts"].map((page) => (
             <button key={page} className={`sheet-tab ${activePage === page ? "active" : ""}`} onClick={() => navigate(page)}>
               {page}{page === "Transactions" && <span>{transactions.length}</span>}
             </button>
@@ -712,7 +788,7 @@ function App() {
           </label>
           <span className="account-email">{session.user.email}</span>
           <button className="secondary-button" onClick={handleSignOut}>Sign out</button>
-          <button className="primary-button" onClick={() => setModalOpen(true)}><Plus size={16} /> Add transaction</button>
+          <button className="primary-button" onClick={openAddTransaction}><Plus size={16} /> Add transaction</button>
         </div>
       </header>
 
@@ -726,15 +802,6 @@ function App() {
               </button>
             </div>
           )}
-          {import.meta.env.DEV && !monthlyWrapReplayAvailable && !monthlyWrapOpen && (
-            <div className="monthly-wrap-replay-banner">
-              <span>Preview last month’s Wrapped.</span>
-              <button type="button" className="primary-button" onClick={() => setMonthlyWrapOpen(true)}>
-                <Play size={15} fill="currentColor" /> Play Wrapped
-              </button>
-            </div>
-          )}
-
           {activePage === "Overview" && (
             <OverviewPage
               currency={currency}
@@ -746,10 +813,10 @@ function App() {
               transactions={filteredTransactions}
               range={range}
               setRange={setRange}
-              onAdd={() => setModalOpen(true)}
+              onAdd={openAddTransaction}
               onNavigate={navigate}
               onExport={exportTransactions}
-              onDelete={handleDeleteTransaction}
+              onEdit={openEditTransaction}
             />
           )}
 
@@ -765,10 +832,10 @@ function App() {
               setTypeFilter={setTypeFilter}
               categoryFilter={categoryFilter}
               setCategoryFilter={setCategoryFilter}
-              categories={Object.values(categoryOptions).flat()}
-              onAdd={() => setModalOpen(true)}
+              categories={[...new Set([...Object.values(categoryOptions).flat(), "Interest"])]}
+              onAdd={openAddTransaction}
               onExport={exportTransactions}
-              onDelete={handleDeleteTransaction}
+              onEdit={openEditTransaction}
             />
           )}
 
@@ -783,7 +850,7 @@ function App() {
               personTransfers={personTransfers}
               range={range}
               setRange={setRange}
-              onAdd={() => setModalOpen(true)}
+              onAdd={openAddTransaction}
             />
           )}
 
@@ -814,13 +881,24 @@ function App() {
               onDeleteHolding={handleDeleteHolding}
             />
           )}
+          {activePage === "Debts" && (
+            <DebtsPage
+              debts={debts}
+              currency={currency}
+              onAdd={() => setDebtModal({})}
+              onEdit={(debt) => setDebtModal({ debt })}
+              onRecordPayment={(debt, installment) => setDebtPaymentModal({ debt, installment })}
+            />
+          )}
         </div>
       </main>
 
-      {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
+      {modalOpen && <TransactionModal transaction={transactionToEdit} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} />}
+      {debtModal && <DebtModal debt={debtModal.debt} currency={currency} onClose={() => setDebtModal(null)} onSave={handleSaveDebt} />}
+      {debtPaymentModal && <DebtPaymentModal debt={debtPaymentModal.debt} installment={debtPaymentModal.installment} currency={currency} onClose={() => setDebtPaymentModal(null)} onSave={handleRecordDebtPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
       {toast && <div className="toast"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
     </div>
@@ -1005,7 +1083,7 @@ function RangeSelect({ range, setRange }) {
   );
 }
 
-function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, onAdd, onNavigate, onExport, onDelete }) {
+function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, onAdd, onNavigate, onExport, onEdit }) {
   return (
     <>
       <PageHeading eyebrow="YOUR MONEY, IN FOCUS" title="Overview" description="Income, spending, and investments.">
@@ -1090,7 +1168,7 @@ function OverviewPage({ currency, totals, monthlyData, expenseCategories, bigges
           <button className="text-button" onClick={() => onNavigate("Transactions")}>View all <ArrowUpRight size={15} /></button>
         </div>
         {transactions.length ? (
-          <TransactionTable transactions={transactions.slice(0, 5)} currency={currency} onDelete={onDelete} compact />
+          <TransactionTable transactions={transactions.slice(0, 5)} currency={currency} onEdit={onEdit} compact />
         ) : <EmptyTransactions onAdd={onAdd} />}
         <div className="transaction-footer">
           <span>Showing {Math.min(transactions.length, 5)} of {transactions.length} transactions</span>
@@ -1136,7 +1214,7 @@ function EmptyTransactions({ onAdd }) {
   return <div className="empty-transactions"><div className="empty-chart-icon"><ArrowLeftRight size={21} /></div><strong>Your money story starts here</strong><span>Log your first transaction to see it appear in your ledger.</span><button className="primary-button" onClick={onAdd}><Plus size={16} /> Add your first transaction</button></div>;
 }
 
-function TransactionsPage({ transactions, currency, range, setRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onDelete }) {
+function TransactionsPage({ transactions, currency, range, setRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onEdit }) {
   const uniqueCategories = [...new Set(categories)];
   return (
     <>
@@ -1152,7 +1230,7 @@ function TransactionsPage({ transactions, currency, range, setRange, search, set
             <RangeSelect range={range} setRange={setRange} />
           </div>
         </div>
-        {transactions.length ? <TransactionTable transactions={transactions} currency={currency} onDelete={onDelete} /> : (
+        {transactions.length ? <TransactionTable transactions={transactions} currency={currency} onEdit={onEdit} /> : (
           <div className="empty-transactions"><div className="empty-chart-icon"><Search size={20} /></div><strong>No transactions found</strong><span>Try changing your search or filters, or add a new transaction.</span><button className="primary-button" onClick={onAdd}><Plus size={16} /> Add transaction</button></div>
         )}
         <div className="transaction-footer"><span>{transactions.length} transaction{transactions.length === 1 ? "" : "s"}</span><button className="export-button" onClick={onExport}><Download size={14} /> Export CSV</button></div>
@@ -1288,7 +1366,7 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
       <PageHeading eyebrow="PLAN AHEAD" title="Goals & investments" description="Track progress toward savings goals and follow your investment portfolio." />
       <section className="plan-section">
         <div className="plan-section-heading">
-          <div><h2>Savings goals</h2><p>Link income or investment transactions to track contributions.</p></div>
+          <div><h2>Savings goals</h2><p>Link investment transactions to track contributions.</p></div>
           <button className="primary-button" onClick={onAddGoal}><Plus size={15} /> Add goal</button>
         </div>
         {goals.length ? (
@@ -1321,7 +1399,7 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
           <div className="panel planning-empty">
             <div className="empty-chart-icon"><Sparkles size={20} /></div>
             <strong>No savings goals yet</strong>
-            <span>Create a goal and link eligible income or investment transactions to build progress.</span>
+            <span>Create a goal and link eligible investment transactions to build progress.</span>
           </div>
         )}
       </section>
@@ -1381,6 +1459,410 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
   );
 }
 
+function getDebtOutstanding(debt) {
+  const principalCents = Math.round(debt.principal * 100);
+  const paidCents = (debt.payments ?? []).reduce((sum, payment) => sum + Math.round(payment.principalAmount * 100), 0);
+  return Math.max(0, principalCents - paidCents) / 100;
+}
+
+function getOutstandingScheduledInterest(debt) {
+  const hasSchedule = Number.isInteger(debt.termMonths)
+    && debt.termMonths > 0
+    && debt.annualInterestRate !== null
+    && debt.dueDate
+    && debt.amortizationMethod;
+  if (!hasSchedule) return null;
+
+  const schedule = createAmortizationSchedule({
+    principal: debt.principal,
+    annualInterestRate: debt.annualInterestRate,
+    termMonths: debt.termMonths,
+    maturityDate: debt.dueDate,
+    method: debt.amortizationMethod,
+  });
+  const scheduledInterestCents = schedule.reduce((sum, installment) => sum + Math.round(installment.interestAmount * 100), 0);
+  const paidInterestCents = (debt.payments ?? []).reduce((sum, payment) => sum + Math.round(payment.interestAmount * 100), 0);
+  return Math.max(0, scheduledInterestCents - paidInterestCents) / 100;
+}
+
+function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
+  const borrowed = debts.filter((debt) => debt.direction === "Borrowed");
+  const lent = debts.filter((debt) => debt.direction === "Lent");
+  const outstandingFor = (items) => items.reduce((sum, debt) => sum + getDebtOutstanding(debt), 0);
+  const outstandingInterestFor = (items) => items.reduce((sum, debt) => sum + (getOutstandingScheduledInterest(debt) ?? 0), 0);
+  const interestFor = (items) => items.reduce(
+    (sum, debt) => sum + (debt.payments ?? []).reduce((paymentSum, payment) => paymentSum + payment.interestAmount, 0),
+    0,
+  );
+  const openDebts = debts.filter((debt) => getDebtOutstanding(debt) > 0);
+  const settledDebts = debts.filter((debt) => getDebtOutstanding(debt) === 0);
+
+  function renderDebtCard(debt) {
+    const outstanding = getDebtOutstanding(debt);
+    const principalPaid = debt.principal - outstanding;
+    const payments = debt.payments ?? [];
+    const percentPaid = debt.principal ? Math.min((principalPaid / debt.principal) * 100, 100) : 0;
+    const borrowedMoney = debt.direction === "Borrowed";
+    const interestTotal = payments.reduce((sum, payment) => sum + payment.interestAmount, 0);
+    const outstandingInterest = getOutstandingScheduledInterest(debt);
+    const hasSchedule = Number.isInteger(debt.termMonths)
+      && debt.termMonths > 0
+      && debt.annualInterestRate !== null
+      && debt.dueDate
+      && debt.amortizationMethod;
+    const schedule = hasSchedule ? createAmortizationSchedule({
+      principal: debt.principal,
+      annualInterestRate: debt.annualInterestRate,
+      termMonths: debt.termMonths,
+      maturityDate: debt.dueDate,
+      method: debt.amortizationMethod,
+    }) : [];
+    const paymentsByInstallment = new Map();
+    payments.filter((payment) => Number.isInteger(payment.installmentNumber)).forEach((payment) => {
+      const current = paymentsByInstallment.get(payment.installmentNumber) ?? {
+        principalAmount: 0,
+        interestAmount: 0,
+        latestDate: payment.date,
+        totalAmount: 0,
+      };
+      current.principalAmount += payment.principalAmount;
+      current.interestAmount += payment.interestAmount;
+      current.totalAmount += payment.principalAmount + payment.interestAmount;
+      if (payment.date > current.latestDate) current.latestDate = payment.date;
+      paymentsByInstallment.set(payment.installmentNumber, current);
+    });
+
+    return (
+      <article className="panel debt-card" key={debt.id}>
+        <div className="debt-card-heading">
+          <span className={`debt-icon ${borrowedMoney ? "borrowed" : "lent"}`}><ArrowLeftRight size={17} /></span>
+          <div className="debt-name"><h3>{debt.name}</h3><span>{borrowedMoney ? "You owe" : "Owed to you"} · {debt.counterparty}</span></div>
+          <span className={`debt-status ${outstanding ? "open" : "settled"}`}>{outstanding ? "Open" : "Settled"}</span>
+          <button type="button" className="icon-button" onClick={() => onEdit(debt)} aria-label={`Edit ${debt.name} loan details`} title="Edit loan details"><Pencil size={14} /></button>
+        </div>
+        <div className="debt-balance">
+          <span>Outstanding principal</span>
+          <strong>{formatCurrency(outstanding, currency)}</strong>
+        </div>
+        <div className="debt-progress" role="progressbar" aria-label={`${debt.name} principal repaid`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percentPaid)}>
+          <span style={{ width: `${percentPaid}%` }} />
+        </div>
+        <div className="debt-interest-outstanding">
+          <span>Interest outstanding <small>Projected, includes future installments</small></span>
+          <strong>{outstandingInterest === null ? "Schedule needed" : formatCurrency(outstandingInterest, currency)}</strong>
+        </div>
+        <div className="debt-details">
+          <span>{formatCurrency(principalPaid, currency)} of {formatCurrency(debt.principal, currency)} principal {borrowedMoney ? "repaid" : "received"}</span>
+          <span>{hasSchedule ? `${debt.annualInterestRate}% annual · ${debt.amortizationMethod === "flat" ? "Flat rate" : "Reducing balance"} · ${debt.termMonths} monthly installments` : "Amortization schedule not set up"}</span>
+          {debt.dueDate && <span>Maturity {formatDate(debt.dueDate)}</span>}
+        </div>
+        <div className="debt-card-footer">
+          <span>{borrowedMoney ? "Interest paid" : "Interest received"}: {formatCurrency(interestTotal, currency)}</span>
+          {!hasSchedule && <button type="button" className="secondary-button" onClick={() => onEdit(debt)}>Set up schedule</button>}
+        </div>
+        {schedule.length > 0 && (
+          <details className="debt-amortization">
+            <summary>Amortization schedule ({schedule.length} installments)</summary>
+            <p>Projected installments include future interest. The outstanding-interest estimate subtracts recorded interest; actual interest may differ from this schedule.</p>
+            <div className="debt-schedule-scroll">
+              <table className="debt-schedule-table">
+                <thead><tr><th>#</th><th>Due</th><th>Principal</th><th>Interest</th><th>Payment</th><th>Status</th></tr></thead>
+                <tbody>
+                  {schedule.map((installment) => {
+                    const payment = paymentsByInstallment.get(installment.installmentNumber);
+                    const paidInFull = payment
+                      && Math.round(payment.principalAmount * 100) >= Math.round(installment.principalAmount * 100)
+                      && Math.round(payment.interestAmount * 100) >= Math.round(installment.interestAmount * 100);
+                    return (
+                      <tr key={installment.installmentNumber}>
+                        <td>{installment.installmentNumber}</td>
+                        <td>{formatDate(installment.date)}</td>
+                        <td>{formatCurrency(installment.principalAmount, currency)}</td>
+                        <td>{formatCurrency(installment.interestAmount, currency)}</td>
+                        <td>{formatCurrency(installment.paymentAmount, currency)}</td>
+                        <td>{paidInFull
+                          ? <span className="installment-paid">Paid {formatDate(payment.latestDate)}</span>
+                          : outstanding === 0
+                            ? <span className="installment-settled">Settled early</span>
+                            : <div className="installment-status-actions">
+                              {payment && <span className="installment-partial">Partial · {formatCurrency(payment.totalAmount, currency)}</span>}
+                              <button type="button" className="installment-record-button" onClick={() => onRecordPayment(debt, installment)}>{payment ? "Record remaining" : "Record"}</button>
+                            </div>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
+        {payments.length > 0 && (
+          <details className="debt-payment-history">
+            <summary>Payment history ({payments.length})</summary>
+            <div className="debt-payment-list">
+              {payments.map((payment) => (
+                <div className="debt-payment-row" key={payment.id}>
+                  <span>{formatDate(payment.date)}{payment.note ? ` · ${payment.note}` : ""}</span>
+                  <strong>{formatCurrency(payment.principalAmount + payment.interestAmount, currency)}</strong>
+                  <small>
+                    Principal {formatCurrency(payment.principalAmount, currency)}
+                    {payment.interestAmount > 0 && ` · Interest ${formatCurrency(payment.interestAmount, currency)}`}
+                  </small>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+      </article>
+    );
+  }
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="BORROWING & LENDING"
+        title="Debts & lending"
+        description="Track what you owe and what others owe you. Principal changes balances; interest is tracked as income or spending."
+      >
+        <button type="button" className="primary-button" onClick={onAdd}><Plus size={16} /> Add loan</button>
+      </PageHeading>
+      <div className="summary-grid debt-summary-grid">
+        <SummaryCard title="You owe" amount={outstandingFor(borrowed)} currency={currency} icon={ArrowUpRight} tone="coral" footnote="Outstanding borrowed principal" />
+        <SummaryCard title="Owed to you" amount={outstandingFor(lent)} currency={currency} icon={ArrowDownLeft} tone="green" footnote="Outstanding lent principal" />
+        <SummaryCard title="Interest paid" amount={interestFor(borrowed)} currency={currency} icon={ArrowUpRight} tone="coral" footnote="Included in expenses" />
+        <SummaryCard title="Interest received" amount={interestFor(lent)} currency={currency} icon={ArrowDownRight} tone="green" footnote="Included in income" />
+        <SummaryCard title="Interest to pay" amount={outstandingInterestFor(borrowed)} currency={currency} icon={ArrowUpRight} tone="coral" footnote="Remaining on scheduled loans" />
+        <SummaryCard title="Interest owed to you" amount={outstandingInterestFor(lent)} currency={currency} icon={ArrowDownRight} tone="green" footnote="Remaining on scheduled loans" />
+      </div>
+      {openDebts.length > 0 ? (
+        <section className="plan-section">
+          <div className="plan-section-heading"><div><h2>Open balances</h2><p>Record principal and interest separately for each payment.</p></div></div>
+          <div className="debt-grid">{openDebts.map(renderDebtCard)}</div>
+        </section>
+      ) : (
+        <section className="panel planning-empty debt-empty">
+          <div className="empty-chart-icon"><ArrowLeftRight size={20} /></div>
+          <strong>No open debts or loans</strong>
+          <span>Add money you’ve borrowed or lent to keep its outstanding balance and payments organized.</span>
+          <button type="button" className="primary-button" onClick={onAdd}><Plus size={15} /> Add loan</button>
+        </section>
+      )}
+      {settledDebts.length > 0 && (
+        <section className="plan-section">
+          <div className="plan-section-heading"><div><h2>Settled</h2><p>Completed borrowing and lending records.</p></div></div>
+          <div className="debt-grid">{settledDebts.map(renderDebtCard)}</div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function DebtModal({ debt, currency, onClose, onSave }) {
+  const [direction, setDirection] = useState(debt?.direction ?? "Borrowed");
+  const [name, setName] = useState(debt?.name ?? "");
+  const [counterparty, setCounterparty] = useState(debt?.counterparty ?? "");
+  const [principal, setPrincipal] = useState(debt ? String(debt.principal) : "");
+  const [annualInterestRate, setAnnualInterestRate] = useState(debt?.annualInterestRate === null || debt?.annualInterestRate === undefined ? "" : String(debt.annualInterestRate));
+  const [dueDate, setDueDate] = useState(debt?.dueDate ?? "");
+  const [termMonths, setTermMonths] = useState(debt?.termMonths ? String(debt.termMonths) : "");
+  const [amortizationMethod, setAmortizationMethod] = useState(debt?.amortizationMethod ?? "reducing");
+  const [note, setNote] = useState(debt?.note ?? "");
+  const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const hasPayments = (debt?.payments ?? []).length > 0;
+
+  async function submit(event) {
+    event.preventDefault();
+    if (isSaving) return;
+    const numericPrincipal = Number(principal);
+    const numericRate = Number(annualInterestRate);
+    const numericTerm = Number(termMonths);
+    if (!name.trim() || !counterparty.trim()) {
+      setError("Enter a name and the other person's or institution's name.");
+      return;
+    }
+    if (!Number.isFinite(numericPrincipal) || numericPrincipal <= 0) {
+      setError("Enter a principal amount greater than zero.");
+      return;
+    }
+    if (annualInterestRate.trim() === "" || !Number.isFinite(numericRate) || numericRate < 0) {
+      setError("Enter an annual interest rate. Use 0 for an interest-free loan.");
+      return;
+    }
+    if (!Number.isInteger(numericTerm) || numericTerm < 1 || numericTerm > 600) {
+      setError("Enter a loan term between 1 and 600 months.");
+      return;
+    }
+    const lastRecordedInstallment = Math.max(0, ...(debt?.payments ?? []).map((payment) => payment.installmentNumber ?? 0));
+    if (numericTerm < lastRecordedInstallment) {
+      setError(`The term cannot be shorter than the ${lastRecordedInstallment} installments already recorded.`);
+      return;
+    }
+    if (!dueDate) {
+      setError("Choose the final installment's maturity date.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: debt?.id ?? crypto.randomUUID(),
+        direction,
+        name: name.trim(),
+        counterparty: counterparty.trim(),
+        principal: numericPrincipal,
+        annualInterestRate: numericRate,
+        dueDate,
+        termMonths: numericTerm,
+        amortizationMethod,
+        note: note.trim(),
+        payments: debt?.payments ?? [],
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="debt-modal-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">BORROWING & LENDING</span><h2 id="debt-modal-title">{debt ? debt.termMonths ? "Edit loan schedule" : "Set up amortization schedule" : "Add debt or loan"}</h2><p>Record the principal separately from your income and spending.</p></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <label className="form-label">Direction
+            <select value={direction} onChange={(event) => setDirection(event.target.value)} disabled={Boolean(debt)}>
+              <option value="Borrowed">Borrowed — I owe the money</option>
+              <option value="Lent">Lent — someone owes me</option>
+            </select>
+          </label>
+          <div className="form-row">
+            <label className="form-label">Loan name<input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="e.g. Car loan" /></label>
+            <label className="form-label">Other person or institution<input value={counterparty} onChange={(event) => { setCounterparty(event.target.value); setError(""); }} placeholder="e.g. Bank or person's name" /></label>
+          </div>
+          <div className="form-row">
+            <label className="form-label">Original principal <span className="field-currency">{currency}</span>
+              <div className="amount-input-wrap">
+                <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+                <input type="number" min="0.01" step="0.01" value={principal} onChange={(event) => { setPrincipal(event.target.value); setError(""); }} placeholder="0.00" disabled={hasPayments} />
+              </div>
+            </label>
+            <label className="form-label">Annual interest rate
+              <div className="rate-input-wrap"><input type="number" min="0" step="0.01" value={annualInterestRate} onChange={(event) => { setAnnualInterestRate(event.target.value); setError(""); }} placeholder="0.00" /><span>%</span></div>
+            </label>
+          </div>
+          <div className="form-row">
+            <label className="form-label">Interest method
+              <select value={amortizationMethod} onChange={(event) => setAmortizationMethod(event.target.value)}>
+                <option value="flat">Flat rate</option>
+                <option value="reducing">Reducing balance</option>
+              </select>
+            </label>
+            <label className="form-label">Term <span className="optional-label">Months</span>
+              <input type="number" min="1" max="600" step="1" value={termMonths} onChange={(event) => { setTermMonths(event.target.value); setError(""); }} placeholder="e.g. 24" />
+            </label>
+          </div>
+          <label className="form-label">Maturity date <span className="optional-label">Final installment</span><input type="date" value={dueDate} onChange={(event) => { setDueDate(event.target.value); setError(""); }} required /></label>
+          {hasPayments && <p className="debt-form-hint">The original principal can’t be changed because this loan has recorded payments. Updating the schedule changes future projections only.</p>}
+          {!hasPayments && <p className="debt-form-hint">Monthly installments are generated backwards from the maturity date. Interest rates are annual; interest is entered manually when recording actual payments.</p>}
+          <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add any useful details" /></label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved to your account</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button>
+            <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : <><Check size={15} /> {debt ? "Save schedule" : "Save record"}</>}</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
+  const outstanding = getDebtOutstanding(debt);
+  const borrowedMoney = debt.direction === "Borrowed";
+  const installmentPayments = (debt.payments ?? []).filter((payment) => payment.installmentNumber === installment.installmentNumber);
+  const installmentPrincipalPaid = installmentPayments.reduce((sum, payment) => sum + payment.principalAmount, 0);
+  const installmentInterestPaid = installmentPayments.reduce((sum, payment) => sum + payment.interestAmount, 0);
+  const defaultPrincipal = Math.min(Math.max(0, installment.principalAmount - installmentPrincipalPaid), outstanding);
+  const defaultInterest = Math.max(0, installment.interestAmount - installmentInterestPaid);
+  const [principalAmount, setPrincipalAmount] = useState(String(defaultPrincipal));
+  const [interestAmount, setInterestAmount] = useState(String(defaultInterest));
+  const [date, setDate] = useState(toDateInput(new Date()));
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (isSaving) return;
+    const numericPrincipal = Number(principalAmount);
+    const numericInterest = Number(interestAmount);
+    if (!Number.isFinite(numericPrincipal) || numericPrincipal < 0
+      || !Number.isFinite(numericInterest) || numericInterest < 0
+      || numericPrincipal + numericInterest <= 0) {
+      setError("Enter a positive principal or interest amount.");
+      return;
+    }
+    if (numericPrincipal > outstanding) {
+      setError("The principal amount cannot exceed the outstanding balance.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: crypto.randomUUID(),
+        debtId: debt.id,
+        installmentNumber: installment.installmentNumber,
+        principalAmount: numericPrincipal,
+        interestAmount: numericInterest,
+        date,
+        note: note.trim(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="debt-payment-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">{borrowedMoney ? "PAY DOWN DEBT" : "RECORD REPAYMENT"}</span><h2 id="debt-payment-title">Record installment {installment.installmentNumber}</h2><p>{debt.name} · Due {formatDate(installment.date)} · Outstanding principal {formatCurrency(outstanding, currency)}</p></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <div className="form-row">
+            <label className="form-label">Principal {borrowedMoney ? "repaid" : "received"} <span className="field-currency">{currency}</span>
+              <div className="amount-input-wrap">
+                <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+                <input type="number" min="0" max={outstanding} step="0.01" value={principalAmount} onChange={(event) => { setPrincipalAmount(event.target.value); setError(""); }} />
+              </div>
+            </label>
+            <label className="form-label">Interest {borrowedMoney ? "paid" : "received"} <span className="field-currency">{currency}</span>
+              <div className="amount-input-wrap">
+                <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+                <input type="number" min="0" step="0.01" value={interestAmount} onChange={(event) => { setInterestAmount(event.target.value); setError(""); }} />
+              </div>
+            </label>
+          </div>
+          <label className="form-label">Payment date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+          <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or reference" /></label>
+          <p className="debt-form-hint">Principal changes the outstanding balance. Interest is added to your transactions as {borrowedMoney ? "an expense" : "income"}.</p>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved to your account</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button>
+            <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : <><Check size={15} /> Record payment</>}</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
 function GoalModal({ goal, currency, transactions, onClose, onSave }) {
   const [name, setName] = useState(goal.name ?? "");
   const [target, setTarget] = useState(goal.target ? String(goal.target) : "");
@@ -1418,7 +1900,7 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title">
         <div className="modal-heading">
-          <div><span className="eyebrow">SAVINGS PLAN</span><h2 id="goal-modal-title">{goal.id ? "Edit goal" : "Create a goal"}</h2><p>Track progress by linking income or investment transactions.</p></div>
+          <div><span className="eyebrow">SAVINGS PLAN</span><h2 id="goal-modal-title">{goal.id ? "Edit goal" : "Create a goal"}</h2><p>Track progress by linking investment transactions.</p></div>
           <button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
         </div>
         <form onSubmit={submit}>
@@ -1430,7 +1912,7 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
             </div>
           </label>
           <div className="form-label">
-            <span>Contributing transactions <span className="optional-label">Income and investments</span></span>
+            <span>Contributing transactions <span className="optional-label">Investments</span></span>
             <div className="goal-transaction-list">
               {transactions.length ? transactions.map((transaction) => (
                 <label className="goal-transaction-option" key={transaction.id}>
@@ -1438,7 +1920,7 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
                   <span><strong>{transaction.name}</strong><small>{transaction.category} · {formatDate(transaction.date)}</small></span>
                   <b>{formatCurrency(transaction.amount, currency)}</b>
                 </label>
-              )) : <span className="goal-no-transactions">No unassigned income or investment transactions yet.</span>}
+              )) : <span className="goal-no-transactions">No unassigned investment transactions yet.</span>}
             </div>
           </div>
           {error && <div className="form-error">{error}</div>}
@@ -1623,7 +2105,7 @@ function AnalyticsPage({ currency, totals, monthlyData, expenseCategories, bigge
   );
 }
 
-function TransactionTable({ transactions, currency, onDelete, compact = false }) {
+function TransactionTable({ transactions, currency, onEdit, compact = false }) {
   return (
     <div className="table-scroll">
       <table className="transaction-table">
@@ -1639,7 +2121,9 @@ function TransactionTable({ transactions, currency, onDelete, compact = false })
                 <td><span className={`type-badge ${transaction.type.toLowerCase()}`}>{transaction.type}</span></td>
                 <td className={`amount-cell ${transaction.type.toLowerCase()}`}>{transaction.type === "Income" ? "+" : "−"}{formatCurrency(transaction.amount, currency)}</td>
                 <td className="amount-cell">{formatCurrency(transaction.cost ?? 0, currency)}</td>
-                <td className="action-cell"><button className="delete-button" onClick={() => onDelete(transaction.id)} aria-label={`Delete ${transaction.name}`} title="Delete transaction"><Trash2 size={15} /></button></td>
+                <td className="action-cell">{transaction.debtPaymentId
+                  ? <span className="linked-transaction-indicator" title="Interest from debt payment" aria-label="Automatically recorded interest"><Check size={14} /></span>
+                  : <button type="button" className="icon-button" onClick={() => onEdit(transaction)} aria-label={`Edit ${transaction.name}`} title="Edit transaction"><Pencil size={15} /></button>}</td>
               </tr>
             );
           })}
@@ -1649,18 +2133,18 @@ function TransactionTable({ transactions, currency, onDelete, compact = false })
   );
 }
 
-function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
-  const [type, setType] = useState("Expense");
-  const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
-  const [cost, setCost] = useState("");
-  const [category, setCategory] = useState(CATEGORIES.Expense[0]);
-  const [date, setDate] = useState(toDateInput(new Date()));
-  const [note, setNote] = useState("");
+function TransactionModal({ transaction, onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
+  const [type, setType] = useState(transaction?.type ?? "Expense");
+  const [name, setName] = useState(transaction?.name ?? "");
+  const [amount, setAmount] = useState(transaction ? String(transaction.amount) : "");
+  const [cost, setCost] = useState(transaction?.cost ? String(transaction.cost) : "");
+  const [category, setCategory] = useState(transaction?.category ?? CATEGORIES.Expense[0]);
+  const [date, setDate] = useState(transaction?.date ?? toDateInput(new Date()));
+  const [note, setNote] = useState(transaction?.note ?? "");
   const [error, setError] = useState("");
-  const [isPersonTransfer, setIsPersonTransfer] = useState(false);
-  const [person, setPerson] = useState("");
-  const [goalId, setGoalId] = useState("");
+  const [isPersonTransfer, setIsPersonTransfer] = useState(transaction?.isPersonTransfer ?? false);
+  const [person, setPerson] = useState(transaction?.person ?? "");
+  const [goalId, setGoalId] = useState(transaction?.goalId ?? "");
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [categoryError, setCategoryError] = useState("");
@@ -1669,7 +2153,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, catego
   function changeType(nextType) {
     setType(nextType);
     setCategory(categories[nextType][0]);
-    if (nextType === "Expense") setGoalId("");
+    if (nextType !== "Investment") setGoalId("");
     setShowNewCategory(false);
     setNewCategory("");
     setCategoryError("");
@@ -1711,7 +2195,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, catego
     setIsSaving(true);
     try {
       await onSave({
-        id: crypto.randomUUID(),
+        id: transaction?.id ?? crypto.randomUUID(),
         name: name.trim(),
         amount: numericAmount,
         cost: numericCost,
@@ -1721,7 +2205,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, catego
         note: note.trim(),
         isPersonTransfer: type !== "Investment" && isPersonTransfer,
         person: isPersonTransfer && type !== "Investment" ? person.trim() : "",
-        goalId: type !== "Expense" ? goalId : "",
+        goalId: type === "Investment" ? goalId : "",
       });
     } finally {
       setIsSaving(false);
@@ -1731,10 +2215,13 @@ function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, catego
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <section className="transaction-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <div className="modal-heading"><div><span className="eyebrow">KEEP YOUR LEDGER FRESH</span><h2 id="modal-title">Add a transaction</h2><p>A little detail now makes better insights later.</p></div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div>
+        <div className="modal-heading"><div><span className="eyebrow">KEEP YOUR LEDGER FRESH</span><h2 id="modal-title">{transaction ? "Edit transaction" : "Add a transaction"}</h2><p>A little detail now makes better insights later.</p></div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div>
         <form onSubmit={submit}>
-          <div className="type-tabs" role="tablist" aria-label="Transaction type">
-            {["Expense", "Income", "Investment"].map((item) => <button key={item} type="button" className={`type-tab ${item.toLowerCase()} ${type === item ? "selected" : ""}`} onClick={() => changeType(item)} role="tab" aria-selected={type === item}>{item}</button>)}
+          <div className="form-label">
+            <span>Transaction type</span>
+            <div className="type-tabs" role="tablist" aria-label="Transaction type">
+              {["Expense", "Income", "Investment"].map((item) => <button key={item} type="button" className={`type-tab ${item.toLowerCase()} ${type === item ? "selected" : ""}`} onClick={() => changeType(item)} role="tab" aria-selected={type === item}>{item}</button>)}
+            </div>
           </div>
           <label className="form-label">Name<input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder={type === "Expense" ? "e.g. Weekly groceries" : type === "Income" ? "e.g. Monthly salary" : "e.g. Index fund contribution"} /></label>
           <div className="form-row form-row-three">
@@ -1757,7 +2244,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, catego
               {isPersonTransfer && <label className="person-field">Person<input value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /></label>}
             </div>
           )}
-          {type !== "Expense" && (
+          {type === "Investment" && (
             <div className="form-label">
               <span>Count as a contribution to</span>
               {goals.length ? (
@@ -1775,7 +2262,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, catego
           )}
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or merchant" /></label>
           {error && <div className="form-error">{error}</div>}
-          <div className="modal-footer"><span><span className="private-dot" />Saved to your account</span><button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : <><Plus size={16} /> Save transaction</>}</button></div>
+          <div className="modal-footer"><span><span className="private-dot" />Saved to your account</span><button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : transaction ? <><Check size={16} /> Save changes</> : <><Plus size={16} /> Save transaction</>}</button></div>
         </form>
       </section>
     </div>

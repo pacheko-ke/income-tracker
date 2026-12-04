@@ -151,9 +151,7 @@ h1, h2, p { margin-top: 0; }
 .amount-cell.income { color: #4d8c64 !important; }.amount-cell.investment { color: #8573b5 !important; }
 .amount-heading { text-align: right; }
 .action-heading, .action-cell { width: 35px; text-align: center; }
-.delete-button { display: inline-grid; place-items: center; padding: 5px; border: 0; border-radius: 5px; color: #b6beb8; background: transparent; opacity: 0; transition: .15s; }
-.transaction-table tr:hover .delete-button, .delete-button:focus-visible { opacity: 1; }
-.delete-button:hover { color: #bf6d65; background: #fbefed; }
+
 .transaction-footer { display: flex; align-items: center; justify-content: space-between; min-height: 41px; margin-top: 2px; border-top: 1px solid #f0f2f0; color: #a0a9a3; font-size: 9px; }
 .export-button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 0 5px 8px; border: 0; color: #7d8c81; background: transparent; font-size: 9px; }
 .export-button:hover { color: #3d7651; }
