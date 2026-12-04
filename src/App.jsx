@@ -1799,12 +1799,18 @@ function AuthScreen({ configured = true, initialError = "" }) {
   const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
   const [notice, setNotice] = useState("");
 
   async function submit(event) {
     event.preventDefault();
+    if (mode === "signup" && password !== confirmPassword) {
+      setError("Passwords do not match.");
+      setNotice("");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -1880,8 +1886,13 @@ function AuthScreen({ configured = true, initialError = "" }) {
                 <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
               </label>
               <label className="form-label auth-field">Password
-                <input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
+                <input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={mode === "signup" ? 8 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} required />
               </label>
+              {mode === "signup" && (
+                <label className="form-label auth-field">Confirm password
+                  <input type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
+                </label>
+              )}
               {error && <p className="auth-error" role="alert">{error}</p>}
               {notice && <p className="auth-notice" role="status">{notice}</p>}
               <button className="primary-button auth-submit" type="submit" disabled={busy}>
