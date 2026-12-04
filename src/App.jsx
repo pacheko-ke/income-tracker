@@ -750,7 +750,7 @@ function App() {
   }
 
   if (!authReady) {
-    return <AppNotice title="Connecting to Ledgerly" message="Checking your secure sign-in session…" />;
+    return <AppNotice title="Connecting to Ledgerly - Personal Finance" message="Checking your secure sign-in session…" />;
   }
   if (!supabaseConfigured || !supabase) {
     return <AuthScreen configured={false} />;
@@ -776,7 +776,7 @@ function App() {
       <header className="workbook-header">
         <div className="workbook-brand">
           <img className="workbook-logo" src="/icon.svg" alt="" />
-          <div><strong>Ledgerly</strong><span>Personal finance</span></div>
+          <div><strong>Ledgerly</strong><span>Personal Finance</span></div>
         </div>
         <nav className="sheet-tabs" aria-label="Workbook sheets">
           {["Overview", "Transactions", "Analytics", "Budgets", "Goals", "Debts"].map((page) => (
@@ -2389,7 +2389,7 @@ function AuthScreen({ configured = true, initialError = "" }) {
       <section className="auth-card">
         <div className="auth-brand">
           <img src="/icon.svg" alt="" className="auth-logo" />
-          <span>Ledgerly</span>
+          <span>Ledgerly - Personal Finance</span>
         </div>
         {!configured ? (
           <>

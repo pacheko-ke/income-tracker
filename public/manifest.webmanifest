@@ -1,6 +1,6 @@
 {
-  "name": "Ledgerly",
-  "short_name": "Ledgerly",
+  "name": "Ledgerly - Personal Finance",
+  "short_name": "Ledgerly - Personal Finance",
   "description": "Track income, spending, investments, and transaction costs.",
   "start_url": "/",
   "scope": "/",

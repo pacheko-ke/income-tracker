@@ -1,6 +1,6 @@
-# Ledgerly
+# Ledgerly - Personal Finance
 
-Ledgerly is a React/Vite finance tracker. User data is stored in Supabase Postgres and protected by Supabase Auth and row-level security. The Vite app can be deployed to Vercel.
+Ledgerly - Personal Finance is a React/Vite finance tracker. User data is stored in Supabase Postgres and protected by Supabase Auth and row-level security. The Vite app can be deployed to Vercel.
 
 ## Set up Supabase
 
