@@ -18,6 +18,7 @@ import {
   House,
   MoreHorizontal,
   Moon,
+  Pencil,
   Plus,
   Search,
   ShoppingBag,
@@ -187,9 +188,29 @@ function getInitialCustomCategories() {
   );
 }
 
+function getInitialBudgets() {
+  const stored = readStoredData("ledgerly-budgets", []);
+  if (!Array.isArray(stored)) return [];
+
+  const categories = new Set();
+  return stored.filter((budget) => {
+    if (
+      !budget
+      || typeof budget.id !== "string"
+      || typeof budget.category !== "string"
+      || !Number.isFinite(budget.limit)
+      || budget.limit <= 0
+      || categories.has(budget.category)
+    ) return false;
+    categories.add(budget.category);
+    return true;
+  });
+}
+
 function App() {
   const [transactions, setTransactions] = useState(getInitialTransactions);
   const [customCategories, setCustomCategories] = useState(getInitialCustomCategories);
+  const [budgets, setBudgets] = useState(getInitialBudgets);
   const [currency, setCurrency] = useState(() => readStoredData("ledgerly-currency", "KES"));
   const [theme, setTheme] = useState(() => {
     const stored = readStoredData("ledgerly-theme", null);
@@ -205,6 +226,7 @@ function App() {
   const [typeFilter, setTypeFilter] = useState("All types");
   const [categoryFilter, setCategoryFilter] = useState("All categories");
   const [modalOpen, setModalOpen] = useState(false);
+  const [budgetModal, setBudgetModal] = useState(null);
   const [toast, setToast] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
 
@@ -235,6 +257,9 @@ function App() {
   const categoryOptions = useMemo(
     () => Object.fromEntries(Object.keys(CATEGORIES).map((type) => [type, [...CATEGORIES[type], ...customCategories[type]]])),
     [customCategories],
+  );
+  const availableBudgetCategories = categoryOptions.Expense.filter((category) =>
+    !budgets.some((budget) => budget.category === category && budget.id !== budgetModal?.id),
   );
 
   const isDemo = transactions.some((transaction) => transaction.id.startsWith("demo-"));
@@ -311,6 +336,22 @@ function App() {
       .sort((a, b) => b.value - a.value);
   }, [transactions, range]);
 
+  const monthlySpendingByCategory = useMemo(() => {
+    const now = new Date();
+    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    return transactions
+      .filter((transaction) => transaction.type === "Expense" && transaction.date.startsWith(monthKey))
+      .reduce((spending, transaction) => {
+        spending[transaction.category] = (spending[transaction.category] ?? 0) + transaction.amount;
+        return spending;
+      }, {});
+  }, [transactions]);
+
+  const budgetSummaries = useMemo(
+    () => budgets.map((budget) => ({ ...budget, spent: monthlySpendingByCategory[budget.category] ?? 0 })),
+    [budgets, monthlySpendingByCategory],
+  );
+
   const personTransfers = useMemo(() => {
     const startDate = getRangeStart(range);
     return transactions
@@ -336,6 +377,24 @@ function App() {
 
   function handleDeleteTransaction(id) {
     updateTransactions(transactions.filter((transaction) => transaction.id !== id));
+  }
+
+  function handleSaveBudget(budget) {
+    const existingIndex = budgets.findIndex((item) => item.id === budget.id);
+    const nextBudgets = existingIndex === -1
+      ? [...budgets, budget]
+      : budgets.map((item) => item.id === budget.id ? budget : item);
+    setBudgets(nextBudgets);
+    localStorage.setItem("ledgerly-budgets", JSON.stringify(nextBudgets));
+    setBudgetModal(null);
+    setToast("Budget saved");
+    window.setTimeout(() => setToast(""), 2600);
+  }
+
+  function handleDeleteBudget(id) {
+    const nextBudgets = budgets.filter((budget) => budget.id !== id);
+    setBudgets(nextBudgets);
+    localStorage.setItem("ledgerly-budgets", JSON.stringify(nextBudgets));
   }
 
   function clearDemoTransactions() {
@@ -382,7 +441,7 @@ function App() {
           <div><strong>Money tracker</strong><span>Personal workbook</span></div>
         </div>
         <nav className="sheet-tabs" aria-label="Workbook sheets">
-          {["Overview", "Transactions", "Analytics"].map((page) => (
+          {["Overview", "Transactions", "Analytics", "Budgets"].map((page) => (
             <button key={page} className={`sheet-tab ${activePage === page ? "active" : ""}`} onClick={() => navigate(page)}>
               {page}{page === "Transactions" && <span>{transactions.length}</span>}
             </button>
@@ -473,10 +532,22 @@ function App() {
               onAdd={() => setModalOpen(true)}
             />
           )}
+
+          {activePage === "Budgets" && (
+            <BudgetsPage
+              budgets={budgetSummaries}
+              categories={availableBudgetCategories}
+              currency={currency}
+              onAdd={() => setBudgetModal({})}
+              onEdit={setBudgetModal}
+              onDelete={handleDeleteBudget}
+            />
+          )}
         </div>
       </main>
 
       {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} categories={categoryOptions} currency={currency} />}
+      {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {toast && <div className="toast"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
     </div>
   );
@@ -660,6 +731,124 @@ function TransactionsPage({ transactions, currency, range, setRange, search, set
         <div className="transaction-footer"><span>{transactions.length} transaction{transactions.length === 1 ? "" : "s"}</span><button className="export-button" onClick={onExport}><Download size={14} /> Export CSV</button></div>
       </section>
     </>
+  );
+}
+
+function BudgetsPage({ budgets, categories, currency, onAdd, onEdit, onDelete }) {
+  const monthLabel = new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+  return (
+    <>
+      <PageHeading eyebrow="SPENDING PLAN" title="Budgets" description={`Monthly category limits for ${monthLabel}.`}>
+        <button className="primary-button" onClick={onAdd} disabled={!categories.length}>
+          <Plus size={16} /> Add budget
+        </button>
+      </PageHeading>
+      {budgets.length ? (
+        <div className="budget-grid">
+          {budgets.map((budget) => {
+            const percent = (budget.spent / budget.limit) * 100;
+            const fillWidth = Math.min(percent, 100);
+            const status = percent > 100 ? "over-limit" : percent >= 80 ? "near-limit" : "";
+            const remaining = budget.limit - budget.spent;
+            const Icon = categoryIcons[budget.category] ?? Wallet;
+
+            return (
+              <article className="panel budget-card" key={budget.id}>
+                <div className="budget-card-heading">
+                  <span className="budget-category-icon"><Icon size={17} /></span>
+                  <div className="budget-category-name">
+                    <h2>{budget.category}</h2>
+                    <span>Monthly limit</span>
+                  </div>
+                  <div className="budget-card-actions">
+                    <button className="icon-button" onClick={() => onEdit(budget)} aria-label={`Edit ${budget.category} budget`} title="Edit budget"><Pencil size={15} /></button>
+                    <button className="icon-button" onClick={() => onDelete(budget.id)} aria-label={`Delete ${budget.category} budget`} title="Delete budget"><Trash2 size={15} /></button>
+                  </div>
+                </div>
+                <div className="budget-amounts">
+                  <strong>{formatCurrency(budget.spent, currency)}</strong>
+                  <span>of {formatCurrency(budget.limit, currency)}</span>
+                </div>
+                <div className="budget-progress" role="progressbar" aria-label={`${budget.category} budget used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(Math.round(percent), 100)}>
+                  <span className={status} style={{ width: `${fillWidth}%` }} />
+                </div>
+                <div className={`budget-card-footer ${status}`}>
+                  <span>{remaining < 0 ? `${formatCurrency(Math.abs(remaining), currency)} over budget` : `${formatCurrency(remaining, currency)} remaining`}</span>
+                  <strong>{Math.round(percent)}%</strong>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="panel budget-empty">
+          <div className="empty-chart-icon"><Wallet size={21} /></div>
+          <strong>No budgets set</strong>
+          <span>Create a monthly spending limit for an expense category to track how you’re doing.</span>
+          {!categories.length && <span>Every expense category already has a budget.</span>}
+        </section>
+      )}
+    </>
+  );
+}
+
+function BudgetModal({ budget, categories, currency, onClose, onSave }) {
+  const [category, setCategory] = useState(budget.category ?? categories[0] ?? "");
+  const [limit, setLimit] = useState(budget.limit ? String(budget.limit) : "");
+  const [error, setError] = useState("");
+
+  function submit(event) {
+    event.preventDefault();
+    const numericLimit = Number(limit);
+    if (!category) {
+      setError("Choose an expense category.");
+      return;
+    }
+    if (!Number.isFinite(numericLimit) || numericLimit <= 0) {
+      setError("Enter a spending limit greater than zero.");
+      return;
+    }
+
+    onSave({
+      id: budget.id ?? crypto.randomUUID(),
+      category,
+      limit: numericLimit,
+    });
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal budget-modal" role="dialog" aria-modal="true" aria-labelledby="budget-modal-title">
+        <div className="modal-heading">
+          <div>
+            <span className="eyebrow">MONTHLY SPENDING PLAN</span>
+            <h2 id="budget-modal-title">{budget.id ? "Edit budget" : "Set a budget"}</h2>
+            <p>Choose an expense category and its monthly limit.</p>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <label className="form-label">Expense category
+            <select value={category} onChange={(event) => { setCategory(event.target.value); setError(""); }} required>
+              {categories.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label className="form-label">Monthly spending limit <span className="field-currency">{currency}</span>
+            <div className="amount-input-wrap">
+              <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+              <input autoFocus type="number" min="0.01" step="0.01" value={limit} onChange={(event) => { setLimit(event.target.value); setError(""); }} placeholder="0.00" />
+            </div>
+          </label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved only on this device</span>
+            <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
+            <button type="submit" className="primary-button"><Check size={15} /> Save budget</button>
+          </div>
+        </form>
+      </section>
+    </div>
   );
 }
 

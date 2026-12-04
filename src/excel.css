@@ -537,3 +537,45 @@ html[data-theme="dark"] .empty-chart-icon {
     margin-left: 0;
   }
 }
+
+.budget-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.budget-card { min-width: 0; padding: 16px; }
+.budget-card-heading { display: flex; align-items: center; gap: 10px; }
+.budget-category-icon { display: grid; flex: 0 0 auto; place-items: center; width: 34px; height: 34px; border-radius: 6px; color: #217346; background: #e7f1e9; }
+.budget-category-name { min-width: 0; flex: 1; }
+.budget-category-name h2 { overflow: hidden; margin: 0; color: #29372e; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.budget-category-name > span { display: block; margin-top: 3px; color: #778279; font-size: 10px; }
+.budget-card-actions { display: flex; gap: 2px; }
+.budget-amounts { display: flex; align-items: baseline; gap: 5px; margin: 17px 0 10px; }
+.budget-amounts strong { color: #29372e; font-size: 17px; font-weight: 600; }
+.budget-amounts > span { color: #778279; font-size: 10px; }
+.budget-progress { overflow: hidden; height: 7px; border-radius: 6px; background: #e9eee9; }
+.budget-progress > span { display: block; height: 100%; border-radius: inherit; background: #328451; transition: width .2s ease; }
+.budget-progress > span.near-limit { background: #d29a39; }
+.budget-progress > span.over-limit { background: #c65e54; }
+.budget-card-footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; color: #637067; font-size: 10px; }
+.budget-card-footer strong { color: #328451; font-weight: 600; }
+.budget-card-footer.near-limit strong { color: #b37a1d; }
+.budget-card-footer.over-limit, .budget-card-footer.over-limit strong { color: #c65e54; }
+.budget-empty { display: flex; min-height: 220px; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+.budget-empty .empty-chart-icon { margin-bottom: 10px; }
+.budget-empty > strong { color: #29372e; font-size: 13px; }
+.budget-empty > span { max-width: 340px; margin-top: 5px; color: #778279; font-size: 11px; line-height: 1.5; }
+.budget-modal .form-label > select { width: 100%; height: 38px; margin-top: 6px; padding: 0 10px; border: 1px solid #e5eae5; color: #45544a; background: #fff; font-size: 10.5px; }
+.budget-modal .form-label > select { border-radius: 3px; }
+.budget-modal .form-label > select:focus-visible { outline: 3px solid #a2cab1; outline-offset: 2px; }
+
+html[data-theme="dark"] .budget-category-icon { color: #a4e9b7; background: #244b34; }
+html[data-theme="dark"] .budget-category-name h2,
+html[data-theme="dark"] .budget-amounts strong,
+html[data-theme="dark"] .budget-empty > strong { color: #edf3ef; }
+html[data-theme="dark"] .budget-category-name > span,
+html[data-theme="dark"] .budget-amounts > span,
+html[data-theme="dark"] .budget-card-footer,
+html[data-theme="dark"] .budget-empty > span { color: #b6c2b9; }
+html[data-theme="dark"] .budget-progress { background: #303b33; }
+html[data-theme="dark"] .budget-card-footer strong { color: #9be8b0; }
+html[data-theme="dark"] .budget-card-footer.near-limit strong { color: #f0c36b; }
+html[data-theme="dark"] .budget-card-footer.over-limit,
+html[data-theme="dark"] .budget-card-footer.over-limit strong { color: #f28a80; }
+html[data-theme="dark"] .budget-modal .form-label > select { border-color: #344039; color: #dfe7e1; background: #1a211d; }
