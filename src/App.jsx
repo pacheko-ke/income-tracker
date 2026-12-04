@@ -4,6 +4,7 @@ import {
   ArrowDownRight,
   ArrowLeftRight,
   ArrowUpRight,
+  AlertTriangle,
   BarChart3,
   BriefcaseBusiness,
   CalendarDays,
@@ -33,6 +34,7 @@ import {
 } from "lucide-react";
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
+import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
   deleteBudget as deleteBudgetRecord,
   deleteGoal as deleteGoalRecord,
@@ -245,6 +247,7 @@ function App() {
   const [debtModal, setDebtModal] = useState(null);
   const [debtPaymentModal, setDebtPaymentModal] = useState(null);
   const [toast, setToast] = useState("");
+  const [toastTone, setToastTone] = useState("success");
   const [installPrompt, setInstallPrompt] = useState(null);
   const [monthlyWrapReplayAvailable, setMonthlyWrapReplayAvailable] = useState(isMonthlyWrapReplayAvailable);
   const [monthlyWrapOpen, setMonthlyWrapOpen] = useState(() => {
@@ -389,9 +392,22 @@ function App() {
     [transactions, monthlyWrapPeriod.key],
   );
 
-  function showToast(message) {
+  function showToast(message, tone = "success") {
     setToast(message);
+    setToastTone(tone);
     window.setTimeout(() => setToast(""), 4000);
+  }
+
+  function budgetWarningMessage(warning) {
+    const spent = formatCurrency(warning.spent, currency);
+    const limit = formatCurrency(warning.limit, currency);
+    if (warning.status === "exceeded") {
+      return `Budget exceeded: ${warning.category} is at ${spent} of ${limit}.`;
+    }
+    if (warning.status === "reached") {
+      return `Budget reached: ${warning.category} is at ${spent} of ${limit}.`;
+    }
+    return `Budget warning: ${warning.category} has reached ${warning.percent}% of its monthly limit.`;
   }
 
   function showOperationError(action, error) {
@@ -541,11 +557,15 @@ function App() {
     const isEditing = transactions.some((item) => item.id === transaction.id);
     try {
       await saveTransactionRecord(userId, transaction);
+      const warning = getBudgetWarning(transaction, transactions, budgets);
       setTransactions((current) => isEditing
         ? current.map((item) => item.id === transaction.id ? transaction : item)
         : [transaction, ...current]);
       closeTransactionModal();
-      showToast(isEditing ? "Transaction updated" : "Transaction added");
+      showToast(
+        warning ? budgetWarningMessage(warning) : isEditing ? "Transaction updated" : "Transaction added",
+        warning ? "warning" : "success",
+      );
     } catch (error) {
       showOperationError(isEditing ? "Could not update transaction" : "Could not save transaction", error);
     }
@@ -560,7 +580,20 @@ function App() {
       await saveBudgetRecord(userId, budget);
       setBudgets(nextBudgets);
       setBudgetModal(null);
-      showToast("Budget saved");
+      const spent = monthlySpendingByCategory[budget.category] ?? 0;
+      const percent = (spent / budget.limit) * 100;
+      if (percent >= 80) {
+        const status = spent > budget.limit ? "exceeded" : spent === budget.limit ? "reached" : "approaching";
+        showToast(budgetWarningMessage({
+          status,
+          category: budget.category,
+          spent,
+          limit: budget.limit,
+          percent: Math.round(percent),
+        }), "warning");
+      } else {
+        showToast("Budget saved");
+      }
     } catch (error) {
       showOperationError("Could not save budget", error);
     }
@@ -641,23 +674,31 @@ function App() {
         ? current.map((item) => item.id === debt.id ? debt : item)
         : [debt, ...current]);
       if (processingFeeTransactionId) {
+        const feeTransaction = {
+          id: processingFeeTransactionId,
+          debtProcessingFeeDebtId: debt.id,
+          name: `Processing fee: ${debt.name}`,
+          category: "Fees & charges",
+          type: "Expense",
+          amount: debt.processingFee,
+          cost: 0,
+          date: debt.originationDate,
+          note: `Loan processing fee · ${debt.counterparty}`,
+          isPersonTransfer: false,
+          person: "",
+          goalId: "",
+          debtPaymentId: "",
+        };
+        const warning = getBudgetWarning(feeTransaction, transactions, budgets);
         setTransactions((current) => current.some((item) => item.debtProcessingFeeDebtId === debt.id)
           ? current
-          : [{
-            id: processingFeeTransactionId,
-            debtProcessingFeeDebtId: debt.id,
-            name: `Processing fee: ${debt.name}`,
-            category: "Fees & charges",
-            type: "Expense",
-            amount: debt.processingFee,
-            cost: 0,
-            date: debt.originationDate,
-            note: `Loan processing fee · ${debt.counterparty}`,
-            isPersonTransfer: false,
-            person: "",
-            goalId: "",
-            debtPaymentId: "",
-          }, ...current]);
+          : [feeTransaction, ...current]);
+        setDebtModal(null);
+        showToast(
+          warning ? budgetWarningMessage(warning) : isEditing ? "Loan schedule updated" : "Debt or loan saved",
+          warning ? "warning" : "success",
+        );
+        return;
       }
       setDebtModal(null);
       showToast(isEditing ? "Loan schedule updated" : "Debt or loan saved");
@@ -675,27 +716,29 @@ function App() {
 
     try {
       const interestTransactionId = await recordDebtPaymentRecord(payment);
+      const interestTransaction = payment.interestAmount > 0 ? {
+        id: interestTransactionId,
+        debtPaymentId: payment.id,
+        name: `Interest: ${debt.name}`,
+        category: "Interest",
+        type: debt.direction === "Borrowed" ? "Expense" : "Income",
+        amount: payment.interestAmount,
+        cost: 0,
+        date: payment.date,
+        note: payment.note,
+        isPersonTransfer: false,
+        person: "",
+        goalId: "",
+      } : null;
+      const warning = interestTransaction
+        ? getBudgetWarning(interestTransaction, transactions, budgets)
+        : null;
       setDebts((current) => current.map((item) => item.id === payment.debtId
         ? { ...item, payments: [payment, ...(item.payments ?? [])] }
         : item));
-      if (payment.interestAmount > 0) {
-        setTransactions((current) => [{
-          id: interestTransactionId,
-          debtPaymentId: payment.id,
-          name: `Interest: ${debt.name}`,
-          category: "Interest",
-          type: debt.direction === "Borrowed" ? "Expense" : "Income",
-          amount: payment.interestAmount,
-          cost: 0,
-          date: payment.date,
-          note: payment.note,
-          isPersonTransfer: false,
-          person: "",
-          goalId: "",
-        }, ...current]);
-      }
+      if (interestTransaction) setTransactions((current) => [interestTransaction, ...current]);
       setDebtPaymentModal(null);
-      showToast("Payment recorded");
+      showToast(warning ? budgetWarningMessage(warning) : "Payment recorded", warning ? "warning" : "success");
     } catch (error) {
       showOperationError("Could not record payment", error);
     }
@@ -920,7 +963,14 @@ function App() {
       {debtModal && <DebtModal debt={debtModal.debt} currency={currency} onClose={() => setDebtModal(null)} onSave={handleSaveDebt} />}
       {debtPaymentModal && <DebtPaymentModal debt={debtPaymentModal.debt} installment={debtPaymentModal.installment} currency={currency} onClose={() => setDebtPaymentModal(null)} onSave={handleRecordDebtPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
-      {toast && <div className="toast"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
+      {toast && (
+        <div className={`toast ${toastTone}`} role={toastTone === "warning" ? "alert" : "status"}>
+          <span className={`toast-check ${toastTone}`}>
+            {toastTone === "warning" ? <AlertTriangle size={14} /> : <Check size={14} />}
+          </span>
+          {toast}
+        </div>
+      )}
     </div>
   );
 }
@@ -1261,6 +1311,8 @@ function TransactionsPage({ transactions, currency, range, setRange, search, set
 
 function BudgetsPage({ budgets, categories, currency, onAdd, onEdit, onDelete }) {
   const monthLabel = new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const warningBudgets = budgets.filter((budget) => budget.spent / budget.limit >= 0.8);
+  const hasExceededBudget = warningBudgets.some((budget) => budget.spent > budget.limit);
 
   return (
     <>
@@ -1269,6 +1321,20 @@ function BudgetsPage({ budgets, categories, currency, onAdd, onEdit, onDelete })
           <Plus size={16} /> Add budget
         </button>
       </PageHeading>
+      {warningBudgets.length > 0 && (
+        <section className={`budget-warning-panel ${hasExceededBudget ? "over-limit" : "near-limit"}`} role="status">
+          <AlertTriangle size={17} />
+          <div>
+            <strong>{hasExceededBudget ? "Budget exceeded" : "Budget warning"}</strong>
+            <p>
+              {warningBudgets.map((budget) => {
+                const percent = Math.round((budget.spent / budget.limit) * 100);
+                return `${budget.category}: ${percent}%`;
+              }).join(" · ")}
+            </p>
+          </div>
+        </section>
+      )}
       {budgets.length ? (
         <div className="budget-grid">
           {budgets.map((budget) => {
@@ -1286,6 +1352,11 @@ function BudgetsPage({ budgets, categories, currency, onAdd, onEdit, onDelete })
                     <h2>{budget.category}</h2>
                     <span>Monthly limit</span>
                   </div>
+                  {percent >= 80 && (
+                    <span className={`budget-status-badge ${status}`}>
+                      {percent > 100 ? "Over budget" : percent === 100 ? "Limit reached" : "Approaching"}
+                    </span>
+                  )}
                   <div className="budget-card-actions">
                     <button className="icon-button" onClick={() => onEdit(budget)} aria-label={`Edit ${budget.category} budget`} title="Edit budget"><Pencil size={15} /></button>
                     <button className="icon-button" onClick={() => onDelete(budget.id)} aria-label={`Delete ${budget.category} budget`} title="Delete budget"><Trash2 size={15} /></button>
@@ -2403,7 +2474,7 @@ function AuthScreen({ configured = true, initialError = "" }) {
         ) : (
           <>
             <div className="auth-intro">
-              <span className="auth-kicker">{mode === "signup" ? "A FRESH START" : "WELCOME BACK"}</span>
+              {mode === "signup" && <span className="auth-kicker">A FRESH START</span>}
               <h1>{mode === "signup" ? "Your money, in focus." : "Welcome back."}</h1>
               <p>{mode === "signup" ? "Create an account to start your ledger." : "Sign in to pick up where you left off."}</p>
             </div>
