@@ -207,10 +207,42 @@ function getInitialBudgets() {
   });
 }
 
+function getInitialGoals() {
+  const stored = readStoredData("ledgerly-goals", []);
+  if (!Array.isArray(stored)) return [];
+
+  return stored
+    .filter((goal) => goal && typeof goal.id === "string" && typeof goal.name === "string" && Number.isFinite(goal.target) && goal.target > 0)
+    .map((goal) => ({
+      ...goal,
+      transactionIds: Array.isArray(goal.transactionIds) ? goal.transactionIds.filter((id) => typeof id === "string") : [],
+    }));
+}
+
+function getInitialHoldings() {
+  const stored = readStoredData("ledgerly-holdings", []);
+  if (!Array.isArray(stored)) return [];
+
+  return stored.filter((holding) =>
+    holding
+    && typeof holding.id === "string"
+    && typeof holding.name === "string"
+    && typeof holding.category === "string"
+    && Number.isFinite(holding.units)
+    && holding.units > 0
+    && Number.isFinite(holding.costBasis)
+    && holding.costBasis > 0
+    && Number.isFinite(holding.currentValue)
+    && holding.currentValue >= 0,
+  );
+}
+
 function App() {
   const [transactions, setTransactions] = useState(getInitialTransactions);
   const [customCategories, setCustomCategories] = useState(getInitialCustomCategories);
   const [budgets, setBudgets] = useState(getInitialBudgets);
+  const [goals, setGoals] = useState(getInitialGoals);
+  const [holdings, setHoldings] = useState(getInitialHoldings);
   const [currency, setCurrency] = useState(() => readStoredData("ledgerly-currency", "KES"));
   const [theme, setTheme] = useState(() => {
     const stored = readStoredData("ledgerly-theme", null);
@@ -227,6 +259,8 @@ function App() {
   const [categoryFilter, setCategoryFilter] = useState("All categories");
   const [modalOpen, setModalOpen] = useState(false);
   const [budgetModal, setBudgetModal] = useState(null);
+  const [goalModal, setGoalModal] = useState(null);
+  const [holdingModal, setHoldingModal] = useState(null);
   const [toast, setToast] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
 
@@ -260,6 +294,13 @@ function App() {
   );
   const availableBudgetCategories = categoryOptions.Expense.filter((category) =>
     !budgets.some((budget) => budget.category === category && budget.id !== budgetModal?.id),
+  );
+  const eligibleGoalTransactions = transactions.filter((transaction) =>
+    transaction.type !== "Expense"
+    && !goals.some((goal) =>
+      goal.id !== goalModal?.id
+      && (goal.transactionIds.includes(transaction.id) || transaction.goalId === goal.id),
+    ),
   );
 
   const isDemo = transactions.some((transaction) => transaction.id.startsWith("demo-"));
@@ -352,6 +393,24 @@ function App() {
     [budgets, monthlySpendingByCategory],
   );
 
+  const goalSummaries = useMemo(
+    () => goals.map((goal) => {
+      const current = transactions
+        .filter((transaction) =>
+          transaction.type !== "Expense"
+          && (goal.transactionIds.includes(transaction.id) || transaction.goalId === goal.id),
+        )
+        .reduce((sum, transaction) => sum + transaction.amount, 0);
+      return { ...goal, current };
+    }),
+    [goals, transactions],
+  );
+
+  const portfolioSummary = useMemo(() => holdings.reduce((summary, holding) => ({
+    costBasis: summary.costBasis + holding.costBasis,
+    currentValue: summary.currentValue + holding.currentValue,
+  }), { costBasis: 0, currentValue: 0 }), [holdings]);
+
   const personTransfers = useMemo(() => {
     const startDate = getRangeStart(range);
     return transactions
@@ -397,6 +456,57 @@ function App() {
     localStorage.setItem("ledgerly-budgets", JSON.stringify(nextBudgets));
   }
 
+  function handleSaveGoal(goal) {
+    const existingIndex = goals.findIndex((item) => item.id === goal.id);
+    const nextGoals = existingIndex === -1
+      ? [...goals, goal]
+      : goals.map((item) => item.id === goal.id ? goal : item);
+    const selectedTransactions = new Set(goal.transactionIds);
+    const nextTransactions = transactions.map((transaction) =>
+      transaction.goalId === goal.id && !selectedTransactions.has(transaction.id)
+        ? { ...transaction, goalId: "" }
+        : transaction,
+    );
+    if (nextTransactions.some((transaction, index) => transaction !== transactions[index])) {
+      updateTransactions(nextTransactions);
+    }
+    setGoals(nextGoals);
+    localStorage.setItem("ledgerly-goals", JSON.stringify(nextGoals));
+    setGoalModal(null);
+    setToast("Goal saved");
+    window.setTimeout(() => setToast(""), 2600);
+  }
+
+  function handleDeleteGoal(id) {
+    const nextGoals = goals.filter((goal) => goal.id !== id);
+    const nextTransactions = transactions.map((transaction) =>
+      transaction.goalId === id ? { ...transaction, goalId: "" } : transaction,
+    );
+    if (nextTransactions.some((transaction, index) => transaction !== transactions[index])) {
+      updateTransactions(nextTransactions);
+    }
+    setGoals(nextGoals);
+    localStorage.setItem("ledgerly-goals", JSON.stringify(nextGoals));
+  }
+
+  function handleSaveHolding(holding) {
+    const existingIndex = holdings.findIndex((item) => item.id === holding.id);
+    const nextHoldings = existingIndex === -1
+      ? [...holdings, holding]
+      : holdings.map((item) => item.id === holding.id ? holding : item);
+    setHoldings(nextHoldings);
+    localStorage.setItem("ledgerly-holdings", JSON.stringify(nextHoldings));
+    setHoldingModal(null);
+    setToast("Investment saved");
+    window.setTimeout(() => setToast(""), 2600);
+  }
+
+  function handleDeleteHolding(id) {
+    const nextHoldings = holdings.filter((holding) => holding.id !== id);
+    setHoldings(nextHoldings);
+    localStorage.setItem("ledgerly-holdings", JSON.stringify(nextHoldings));
+  }
+
   function clearDemoTransactions() {
     updateTransactions([]);
     setToast("Sample transactions cleared");
@@ -437,11 +547,11 @@ function App() {
     <div className="app-shell">
       <header className="workbook-header">
         <div className="workbook-brand">
-          <div className="brand-mark"><Wallet size={18} /></div>
-          <div><strong>Money tracker</strong><span>Personal workbook</span></div>
+          <img className="workbook-logo" src="/icon.svg" alt="" />
+          <div><strong>Ledgerly</strong><span>Personal finance</span></div>
         </div>
         <nav className="sheet-tabs" aria-label="Workbook sheets">
-          {["Overview", "Transactions", "Analytics", "Budgets"].map((page) => (
+          {["Overview", "Transactions", "Analytics", "Budgets", "Goals"].map((page) => (
             <button key={page} className={`sheet-tab ${activePage === page ? "active" : ""}`} onClick={() => navigate(page)}>
               {page}{page === "Transactions" && <span>{transactions.length}</span>}
             </button>
@@ -543,11 +653,30 @@ function App() {
               onDelete={handleDeleteBudget}
             />
           )}
+
+          {activePage === "Goals" && (
+            <GoalsPage
+              goals={goalSummaries}
+              holdings={holdings}
+              portfolioSummary={portfolioSummary}
+              currency={currency}
+              investmentCategories={categoryOptions.Investment}
+              availableTransactions={eligibleGoalTransactions}
+              onAddGoal={() => setGoalModal({})}
+              onEditGoal={setGoalModal}
+              onDeleteGoal={handleDeleteGoal}
+              onAddHolding={() => setHoldingModal({})}
+              onEditHolding={setHoldingModal}
+              onDeleteHolding={handleDeleteHolding}
+            />
+          )}
         </div>
       </main>
 
-      {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} categories={categoryOptions} currency={currency} />}
+      {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} categories={categoryOptions} goals={goals} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
+      {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
+      {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} />}
       {toast && <div className="toast"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
     </div>
   );
@@ -852,6 +981,255 @@ function BudgetModal({ budget, categories, currency, onClose, onSave }) {
   );
 }
 
+function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onAddHolding, onEditHolding, onDeleteHolding }) {
+  const gain = portfolioSummary.currentValue - portfolioSummary.costBasis;
+  const returnPercent = portfolioSummary.costBasis ? (gain / portfolioSummary.costBasis) * 100 : 0;
+
+  return (
+    <>
+      <PageHeading eyebrow="PLAN AHEAD" title="Goals & investments" description="Track progress toward savings goals and follow your investment portfolio." />
+      <section className="plan-section">
+        <div className="plan-section-heading">
+          <div><h2>Savings goals</h2><p>Link income or investment transactions to track contributions.</p></div>
+          <button className="primary-button" onClick={onAddGoal}><Plus size={15} /> Add goal</button>
+        </div>
+        {goals.length ? (
+          <div className="goal-grid">
+            {goals.map((goal) => {
+              const percent = (goal.current / goal.target) * 100;
+              const complete = percent >= 100;
+              return (
+                <article className="panel goal-card" key={goal.id}>
+                  <div className="goal-card-heading">
+                    <div className="goal-name"><h3>{goal.name}</h3><span>{complete ? "Goal reached" : "Savings goal"}</span></div>
+                    <div className="budget-card-actions">
+                      <button className="icon-button" onClick={() => onEditGoal(goal)} aria-label={`Edit ${goal.name} goal`} title="Edit goal"><Pencil size={15} /></button>
+                      <button className="icon-button" onClick={() => onDeleteGoal(goal.id)} aria-label={`Delete ${goal.name} goal`} title="Delete goal"><Trash2 size={15} /></button>
+                    </div>
+                  </div>
+                  <div className="goal-amounts"><strong>{formatCurrency(goal.current, currency)}</strong><span>of {formatCurrency(goal.target, currency)}</span></div>
+                  <div className="goal-progress" role="progressbar" aria-label={`${goal.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(Math.round(percent), 100)}>
+                    <span className={complete ? "complete" : ""} style={{ width: `${Math.min(percent, 100)}%` }} />
+                  </div>
+                  <div className={`goal-card-footer ${complete ? "complete" : ""}`}>
+                    <span>{complete ? "Target reached" : `${formatCurrency(goal.target - goal.current, currency)} to go`}</span>
+                    <strong>{Math.round(percent)}%</strong>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="panel planning-empty">
+            <div className="empty-chart-icon"><Sparkles size={20} /></div>
+            <strong>No savings goals yet</strong>
+            <span>Create a goal and link eligible income or investment transactions to build progress.</span>
+          </div>
+        )}
+      </section>
+
+      <section className="plan-section">
+        <div className="plan-section-heading">
+          <div><h2>Investment portfolio</h2><p>Record holdings and update current values to track performance.</p></div>
+          <button className="primary-button" onClick={onAddHolding}><Plus size={15} /> Add holding</button>
+        </div>
+        <div className="portfolio-summary">
+          <article className="panel portfolio-metric"><span>Purchase cost</span><strong>{formatCurrency(portfolioSummary.costBasis, currency)}</strong></article>
+          <article className="panel portfolio-metric"><span>Current value</span><strong>{formatCurrency(portfolioSummary.currentValue, currency)}</strong></article>
+          <article className={`panel portfolio-metric ${gain >= 0 ? "positive" : "negative"}`}>
+            <span>Total return</span>
+            <strong>{gain >= 0 ? "+" : "−"}{formatCurrency(Math.abs(gain), currency)}</strong>
+            <small>{gain >= 0 ? "+" : ""}{returnPercent.toFixed(1)}%</small>
+          </article>
+        </div>
+        {holdings.length ? (
+          <div className="holding-grid">
+            {holdings.map((holding) => {
+              const holdingGain = holding.currentValue - holding.costBasis;
+              const holdingReturn = (holdingGain / holding.costBasis) * 100;
+              const Icon = categoryIcons[holding.category] ?? BarChart3;
+              return (
+                <article className="panel holding-card" key={holding.id}>
+                  <div className="holding-card-heading">
+                    <span className="holding-icon"><Icon size={17} /></span>
+                    <div className="holding-name"><h3>{holding.name}</h3><span>{holding.symbol ? `${holding.symbol} · ` : ""}{holding.category}</span></div>
+                    <div className="budget-card-actions">
+                      <button className="icon-button" onClick={() => onEditHolding(holding)} aria-label={`Edit ${holding.name} holding`} title="Edit holding"><Pencil size={15} /></button>
+                      <button className="icon-button" onClick={() => onDeleteHolding(holding.id)} aria-label={`Delete ${holding.name} holding`} title="Delete holding"><Trash2 size={15} /></button>
+                    </div>
+                  </div>
+                  <div className="holding-units">{holding.units.toLocaleString()} units</div>
+                  <div className="holding-values">
+                    <div><span>Purchase cost</span><strong>{formatCurrency(holding.costBasis, currency)}</strong></div>
+                    <div><span>Current value</span><strong>{formatCurrency(holding.currentValue, currency)}</strong></div>
+                  </div>
+                  <div className={`holding-return ${holdingGain >= 0 ? "positive" : "negative"}`}>
+                    <span>{holdingGain >= 0 ? "Gain" : "Loss"}</span>
+                    <strong>{holdingGain >= 0 ? "+" : "−"}{formatCurrency(Math.abs(holdingGain), currency)} ({holdingReturn >= 0 ? "+" : ""}{holdingReturn.toFixed(1)}%)</strong>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="panel planning-empty">
+            <div className="empty-chart-icon"><BarChart3 size={20} /></div>
+            <strong>No holdings tracked</strong>
+            <span>Add a holding with its purchase cost and current value. Update the value whenever you want a refreshed portfolio view.</span>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function GoalModal({ goal, currency, transactions, onClose, onSave }) {
+  const [name, setName] = useState(goal.name ?? "");
+  const [target, setTarget] = useState(goal.target ? String(goal.target) : "");
+  const initialTransactionIds = [
+    ...(goal.transactionIds ?? []),
+    ...(goal.id ? transactions.filter((transaction) => transaction.goalId === goal.id).map((transaction) => transaction.id) : []),
+  ];
+  const [transactionIds, setTransactionIds] = useState(() => [...new Set(initialTransactionIds)]);
+  const [error, setError] = useState("");
+
+  function toggleTransaction(id) {
+    setTransactionIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    const numericTarget = Number(target);
+    if (!name.trim()) {
+      setError("Enter a name for this goal.");
+      return;
+    }
+    if (!Number.isFinite(numericTarget) || numericTarget <= 0) {
+      setError("Enter a target greater than zero.");
+      return;
+    }
+    onSave({
+      id: goal.id ?? crypto.randomUUID(),
+      name: name.trim(),
+      target: numericTarget,
+      transactionIds: transactionIds.filter((id) => transactions.some((transaction) => transaction.id === id)),
+    });
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">SAVINGS PLAN</span><h2 id="goal-modal-title">{goal.id ? "Edit goal" : "Create a goal"}</h2><p>Track progress by linking income or investment transactions.</p></div>
+          <button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <label className="form-label">Goal name<input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="e.g. Emergency fund" /></label>
+          <label className="form-label">Target amount <span className="field-currency">{currency}</span>
+            <div className="amount-input-wrap">
+              <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+              <input type="number" min="0.01" step="0.01" value={target} onChange={(event) => { setTarget(event.target.value); setError(""); }} placeholder="0.00" />
+            </div>
+          </label>
+          <div className="form-label">
+            <span>Contributing transactions <span className="optional-label">Income and investments</span></span>
+            <div className="goal-transaction-list">
+              {transactions.length ? transactions.map((transaction) => (
+                <label className="goal-transaction-option" key={transaction.id}>
+                  <input type="checkbox" checked={transactionIds.includes(transaction.id)} onChange={() => toggleTransaction(transaction.id)} />
+                  <span><strong>{transaction.name}</strong><small>{transaction.category} · {formatDate(transaction.date)}</small></span>
+                  <b>{formatCurrency(transaction.amount, currency)}</b>
+                </label>
+              )) : <span className="goal-no-transactions">No unassigned income or investment transactions yet.</span>}
+            </div>
+          </div>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved only on this device</span>
+            <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
+            <button type="submit" className="primary-button"><Check size={15} /> Save goal</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function HoldingModal({ holding, currency, categories, onClose, onSave }) {
+  const [name, setName] = useState(holding.name ?? "");
+  const [symbol, setSymbol] = useState(holding.symbol ?? "");
+  const [category, setCategory] = useState(holding.category ?? categories[0] ?? "Other");
+  const [units, setUnits] = useState(holding.units ? String(holding.units) : "");
+  const [costBasis, setCostBasis] = useState(holding.costBasis ? String(holding.costBasis) : "");
+  const [currentValue, setCurrentValue] = useState(holding.currentValue !== undefined ? String(holding.currentValue) : "");
+  const [error, setError] = useState("");
+
+  function submit(event) {
+    event.preventDefault();
+    const numericUnits = Number(units);
+    const numericCostBasis = Number(costBasis);
+    const numericCurrentValue = Number(currentValue);
+    if (!name.trim()) {
+      setError("Enter an investment name.");
+      return;
+    }
+    if (!Number.isFinite(numericUnits) || numericUnits <= 0) {
+      setError("Enter units greater than zero.");
+      return;
+    }
+    if (!Number.isFinite(numericCostBasis) || numericCostBasis <= 0) {
+      setError("Enter a purchase cost greater than zero.");
+      return;
+    }
+    if (currentValue.trim() === "" || !Number.isFinite(numericCurrentValue) || numericCurrentValue < 0) {
+      setError("Enter a valid current value.");
+      return;
+    }
+    onSave({
+      id: holding.id ?? crypto.randomUUID(),
+      name: name.trim(),
+      symbol: symbol.trim().toUpperCase(),
+      category,
+      units: numericUnits,
+      costBasis: numericCostBasis,
+      currentValue: numericCurrentValue,
+    });
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="holding-modal-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">PORTFOLIO HOLDING</span><h2 id="holding-modal-title">{holding.id ? "Edit holding" : "Add a holding"}</h2><p>Enter the purchase cost and current value; update the value as it changes.</p></div>
+          <button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <label className="form-label">Investment name<input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="e.g. S&P 500 ETF" /></label>
+          <div className="form-row">
+            <label className="form-label">Symbol <span className="optional-label">Optional</span><input value={symbol} onChange={(event) => setSymbol(event.target.value)} placeholder="e.g. VOO" /></label>
+            <label className="form-label">Type<select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+          </div>
+          <div className="form-row">
+            <label className="form-label">Units<input type="number" min="0.000001" step="any" value={units} onChange={(event) => { setUnits(event.target.value); setError(""); }} placeholder="0" /></label>
+            <label className="form-label">Purchase cost <span className="field-currency">{currency}</span>
+              <div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0.01" step="0.01" value={costBasis} onChange={(event) => { setCostBasis(event.target.value); setError(""); }} placeholder="0.00" /></div>
+            </label>
+          </div>
+          <label className="form-label">Current value <span className="field-currency">{currency}</span>
+            <div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0" step="0.01" value={currentValue} onChange={(event) => { setCurrentValue(event.target.value); setError(""); }} placeholder="0.00" /></div>
+          </label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved only on this device</span>
+            <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
+            <button type="submit" className="primary-button"><Check size={15} /> Save holding</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
 function AnalyticsPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, personTransfers, range, setRange, onAdd }) {
   const highestIncomeMonth = [...monthlyData].sort((a, b) => b.income - a.income)[0];
   const monthlySavingsRate = totals.income > 0 ? Math.max(0, ((totals.income - totals.expenses - totals.investments) / totals.income) * 100) : 0;
@@ -973,7 +1351,7 @@ function TransactionTable({ transactions, currency, onDelete, compact = false })
   );
 }
 
-function TransactionModal({ onClose, onSave, onAddCategory, categories, currency }) {
+function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, currency }) {
   const [type, setType] = useState("Expense");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -984,6 +1362,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, currency
   const [error, setError] = useState("");
   const [isPersonTransfer, setIsPersonTransfer] = useState(false);
   const [person, setPerson] = useState("");
+  const [goalId, setGoalId] = useState("");
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [categoryError, setCategoryError] = useState("");
@@ -991,6 +1370,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, currency
   function changeType(nextType) {
     setType(nextType);
     setCategory(categories[nextType][0]);
+    if (nextType === "Expense") setGoalId("");
     setShowNewCategory(false);
     setNewCategory("");
     setCategoryError("");
@@ -1039,6 +1419,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, currency
       note: note.trim(),
       isPersonTransfer: type !== "Investment" && isPersonTransfer,
       person: isPersonTransfer && type !== "Investment" ? person.trim() : "",
+      goalId: type !== "Expense" ? goalId : "",
     });
   }
 
@@ -1070,6 +1451,14 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, currency
               <label className="person-transfer-toggle"><input type="checkbox" checked={isPersonTransfer} onChange={(event) => { setIsPersonTransfer(event.target.checked); setError(""); }} /><span>Person-to-person transfer</span></label>
               {isPersonTransfer && <label className="person-field">Person<input value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /></label>}
             </div>
+          )}
+          {type !== "Expense" && goals.length > 0 && (
+            <label className="form-label">Count as a contribution to
+              <select value={goalId} onChange={(event) => setGoalId(event.target.value)}>
+                <option value="">No goal</option>
+                {goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+              </select>
+            </label>
           )}
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or merchant" /></label>
           {error && <div className="form-error">{error}</div>}
