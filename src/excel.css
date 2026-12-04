@@ -801,7 +801,12 @@ html[data-theme="dark"] .monthly-wrap-progress button.active { background: #9be8
 .auth-intro h1 { margin: 8px 0 7px; color: #26342b; font: 650 31px/1.15 "Manrope", sans-serif; letter-spacing: -1.2px; }
 .auth-intro p, .auth-card > p { margin: 0; color: #788179; font-size: 12px; line-height: 1.6; }
 .auth-card code { color: #355d40; font-size: 11px; }
-.auth-form { margin-top: 25px; }
+.google-auth-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 46px; border: 1px solid #dfe6df; border-radius: 7px; color: #293731; background: #fff; font-size: 12px; font-weight: 600; transition: background .15s, border-color .15s, box-shadow .15s; }
+.google-auth-button:hover { border-color: #b8c8ba; background: #fafcf9; box-shadow: 0 2px 8px rgba(29, 48, 35, .06); }
+.google-auth-button svg { width: 18px; height: 18px; flex: none; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 17px 0 14px; color: #9aa49c; font-size: 10px; }
+.auth-divider::before, .auth-divider::after { height: 1px; flex: 1; background: #e9ede9; content: ""; }
+.auth-form { margin-top: 0; }
 .auth-form .auth-field { margin-bottom: 16px; color: #435248; font-size: 11px; font-weight: 600; }
 .auth-form .auth-field > input { box-sizing: border-box; height: 46px; margin-top: 7px; padding: 0 13px; border: 1px solid #dfe6df; border-radius: 7px; color: #293731; background: #fff; font-size: 12px; transition: border-color .15s, box-shadow .15s; }
 .auth-form .auth-field > input::placeholder { color: #a4aea6; }
@@ -830,6 +835,11 @@ html[data-theme="dark"] .auth-card code { color: #9be8b0; }
 html[data-theme="dark"] .auth-form .auth-field > input { border-color: #344039; color: #dfe7e1; background: #1a211d; }
 html[data-theme="dark"] .auth-form .auth-field > input:focus { border-color: #578b65; }
 html[data-theme="dark"] .auth-switch { color: #aab5ad; }
+html[data-theme="dark"] .google-auth-button { border-color: #344039; color: #e2e8e3; background: #1a211d; }
+html[data-theme="dark"] .google-auth-button:hover { border-color: #526457; background: #202923; }
+html[data-theme="dark"] .auth-divider { color: #778279; }
+html[data-theme="dark"] .auth-divider::before,
+html[data-theme="dark"] .auth-divider::after { background: #344039; }
 
 @media (max-width: 600px) {
   .account-email { display: none; }
@@ -842,7 +852,9 @@ html[data-theme="dark"] .auth-switch { color: #aab5ad; }
 @media (max-height: 600px) {
   .auth-card { padding-top: 23px; padding-bottom: 23px; }
   .auth-intro { margin-top: 22px; margin-bottom: 16px; }
-  .auth-form { margin-top: 18px; }
+  .google-auth-button { min-height: 42px; }
+  .auth-divider { margin: 12px 0 9px; }
+  .auth-form { margin-top: 0; }
   .auth-form .auth-field { margin-bottom: 11px; }
   .auth-form .auth-field > input { height: 42px; }
   .auth-switch { margin-top: 13px; }

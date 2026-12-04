@@ -6,16 +6,17 @@ Ledgerly is a React/Vite finance tracker. User data is stored in Supabase Postgr
 
 1. Create a Supabase project.
 2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
-3. In Supabase Auth settings, allow your local URL (`http://localhost:5173`) and your deployed Vercel URL as redirect URLs.
-4. Copy the project URL and anon/publishable key from Supabase project API settings.
-5. Add the project URL and public anon/publishable key locally. You can use the `VITE_` names below or the `SUPABASE_URL` and `SUPABASE_ANON_KEY`/`SUPABASE_PUBLISHABLE_KEY` names:
+3. In Supabase Auth URL settings, allow your local URL (`http://localhost:5173`) and your deployed Vercel URL as redirect URLs.
+4. To enable Google sign-in, enable the Google provider under Supabase Auth providers. Create a Google OAuth web client and add the callback URL shown by Supabase (usually `https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI in Google Cloud. Enter the Google client ID and secret in Supabase—not in this frontend or Vercel.
+5. Copy the project URL and anon/publishable key from Supabase project API settings.
+6. Add the project URL and public anon/publishable key locally. You can use the `VITE_` names below or the `SUPABASE_URL` and `SUPABASE_ANON_KEY`/`SUPABASE_PUBLISHABLE_KEY` names:
 
    ```text
    VITE_SUPABASE_URL=https://your-project.supabase.co
    VITE_SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
    ```
 
-6. Run `npm run dev`, then create an account in Ledgerly. If email confirmation is enabled, confirm the email before signing in.
+7. Run `npm run dev`, then create an account in Ledgerly. If email confirmation is enabled, confirm the email before signing in.
 
 Do not put a Supabase `service_role` key in this frontend or in any `VITE_` variable. The browser uses only the public anon/publishable key; row-level security ensures each account can access only its own records.
 

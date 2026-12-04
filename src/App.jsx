@@ -1830,6 +1830,23 @@ function AuthScreen({ configured = true, initialError = "" }) {
     }
   }
 
+  async function signInWithGoogle() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (!supabase) throw new Error("Supabase is not configured.");
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin },
+      });
+      if (oauthError) throw oauthError;
+    } catch (oauthError) {
+      setError(oauthError.message || "Google sign-in failed.");
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="auth-page">
       <section className="auth-card">
@@ -1853,6 +1870,11 @@ function AuthScreen({ configured = true, initialError = "" }) {
               <h1>{mode === "signup" ? "Your money, in focus." : "Welcome back."}</h1>
               <p>{mode === "signup" ? "Create an account to start your ledger." : "Sign in to pick up where you left off."}</p>
             </div>
+            <button type="button" className="google-auth-button" onClick={signInWithGoogle} disabled={busy}>
+              <GoogleMark />
+              <span>{busy ? "Connecting…" : "Continue with Google"}</span>
+            </button>
+            <div className="auth-divider"><span>or use email</span></div>
             <form className="auth-form" onSubmit={submit}>
               <label className="form-label auth-field">Email
                 <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
@@ -1876,6 +1898,17 @@ function AuthScreen({ configured = true, initialError = "" }) {
         )}
       </section>
     </main>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.31v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.09Z" />
+      <path fill="#34A853" d="M12 23c2.97 0 5.46-.99 7.28-2.66l-3.57-2.77c-.99.66-2.25 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23Z" />
+      <path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.15a11 11 0 0 0 0 9.88l3.69-2.84Z" />
+      <path fill="#EA4335" d="M12 4.37c1.62 0 3.06.56 4.21 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.85 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z" />
+    </svg>
   );
 }
 
