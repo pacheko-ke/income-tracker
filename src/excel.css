@@ -789,6 +789,30 @@ html[data-theme="dark"] .debt-status.settled { color: #a9d8b5; background: #1f33
 .monthly-wrap-replay-banner .primary-button { flex: 0 0 auto; border-color: #b87936; background: #b87936; }
 .monthly-wrap-replay-banner .primary-button:hover { border-color: #9e6428; background: #9e6428; }
 html[data-theme="dark"] .monthly-wrap-replay-banner { border-color: #5a492b; color: #f0d9a8; background: #332b1c; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+.app-tour-backdrop { position: fixed; inset: 0; z-index: 110; display: flex; align-items: flex-end; justify-content: center; padding: 24px; background: rgba(12, 21, 15, .55); backdrop-filter: blur(2px); }
+.app-tour-card { width: min(100%, 520px); padding: 22px 24px; border: 1px solid #e3e9e3; border-radius: 12px; color: #334138; background: #fff; box-shadow: 0 16px 55px rgba(0, 0, 0, .24); }
+.app-tour-topline { display: flex; align-items: center; justify-content: space-between; }
+.app-tour-label { color: #548162; font-size: 9px; font-weight: 700; letter-spacing: 1.2px; }
+.app-tour-skip { padding: 5px 0 5px 8px; border: 0; color: #788179; background: transparent; font-size: 10px; }
+.app-tour-skip:hover { color: #217346; text-decoration: underline; }
+.app-tour-progress { overflow: hidden; height: 4px; margin: 13px 0 17px; border-radius: 4px; background: #e9eee9; }
+.app-tour-progress > span { display: block; height: 100%; border-radius: inherit; background: #328451; transition: width .2s ease; }
+.app-tour-step { color: #778279; font-size: 9px; font-weight: 650; letter-spacing: .5px; }
+.app-tour-card h2 { margin: 7px 0 6px; color: #29372e; font-size: 19px; font-weight: 650; }
+.app-tour-card > p { margin: 0; color: #69756c; font-size: 11px; line-height: 1.6; }
+.app-tour-actions { display: flex; justify-content: space-between; gap: 9px; margin-top: 20px; }
+.app-tour-actions .secondary-button,
+.app-tour-actions .primary-button { min-height: 36px; }
+.app-tour-actions .secondary-button:disabled { cursor: default; opacity: .48; }
+.app-tour-card button:focus-visible { outline: 3px solid #8dbb98; outline-offset: 2px; }
+html[data-theme="dark"] .app-tour-card { border-color: #344039; color: #dfe7e1; background: #1a211d; }
+html[data-theme="dark"] .app-tour-label { color: #9be8b0; }
+html[data-theme="dark"] .app-tour-skip { color: #b6c2b9; }
+html[data-theme="dark"] .app-tour-skip:hover { color: #9be8b0; }
+html[data-theme="dark"] .app-tour-progress { background: #303b33; }
+html[data-theme="dark"] .app-tour-step,
+html[data-theme="dark"] .app-tour-card > p { color: #b6c2b9; }
+html[data-theme="dark"] .app-tour-card h2 { color: #edf3ef; }
 .monthly-wrap-backdrop { z-index: 90; padding: 0; place-items: stretch; background: #102b1b; }
 .monthly-wrap-modal { position: relative; display: block; width: 100vw; height: 100vh; height: 100dvh; max-height: none; overflow: hidden; border: 0; border-radius: 0; background: #fff; box-shadow: none; }
 .monthly-wrap-close { position: absolute; top: 20px; right: 22px; z-index: 4; display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid #65a580; border-radius: 50%; color: #fff; background: #1b633b; }
@@ -859,6 +883,9 @@ html[data-theme="dark"] .monthly-wrap-progress button.active { background: #9be8
 @media (max-width: 600px) {
   .monthly-wrap-replay-banner { align-items: stretch; flex-direction: column; gap: 9px; padding: 11px; font-size: 12px; }
   .monthly-wrap-replay-banner .primary-button { width: 100%; }
+  .app-tour-backdrop { padding: 12px; }
+  .app-tour-card { padding: 18px; }
+  .app-tour-card h2 { font-size: 17px; }
   .monthly-wrap-backdrop { padding: 0; }
   .monthly-wrap-hero { min-height: 175px; padding: 25px 20px 22px; }
   .monthly-wrap-hero h2 { margin-top: 16px; font-size: clamp(32px, 9.5vw, 40px); }

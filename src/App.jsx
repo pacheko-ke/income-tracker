@@ -97,6 +97,39 @@ const CURRENCY_OPTIONS = [
   { code: "AUD", label: "AUD · Australian Dollar" },
 ];
 
+const APP_TOUR_STEPS = [
+  {
+    page: "Overview",
+    title: "Your financial snapshot",
+    description: "See your income, expenses, investments, and recent activity together. This is your starting point each time you open Ledgerly.",
+  },
+  {
+    page: "Transactions",
+    title: "Track your transactions",
+    description: "Record income, expenses, and investments. You can edit transactions later, add transaction costs, and organize them with categories.",
+  },
+  {
+    page: "Analytics",
+    title: "Understand your trends",
+    description: "Explore how your income and spending change over time, and see which categories account for your expenses.",
+  },
+  {
+    page: "Budgets",
+    title: "Stay on top of budgets",
+    description: "Set monthly category limits. Ledgerly warns you when spending approaches 80% of a limit and when you reach or exceed it.",
+  },
+  {
+    page: "Goals",
+    title: "Build toward your goals",
+    description: "Create savings goals, link investment contributions, and track your portfolio holdings in one place.",
+  },
+  {
+    page: "Debts",
+    title: "Manage borrowing and lending",
+    description: "Track loans, payments, interest, and projected repayment schedules for money you borrow or lend.",
+  },
+];
+
 const categoryIcons = {
   "Food & drink": Utensils,
   Transport: CarFront,
@@ -235,6 +268,7 @@ function App() {
     return stored === "dark" ? "dark" : "light";
   });
   const [activePage, setActivePage] = useState("Overview");
+  const [tourStep, setTourStep] = useState(null);
   const [range, setRange] = useState("30 days");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All types");
@@ -299,6 +333,8 @@ function App() {
       setHoldings([]);
       setDebts([]);
       setCurrency("KES");
+      setActivePage("Overview");
+      setTourStep(null);
       setLedgerLoading(false);
       return () => { active = false; };
     }
@@ -321,6 +357,13 @@ function App() {
         setHoldings(ledger.holdings);
         setDebts(ledger.debts);
         setCurrency(ledger.currency);
+        const tourStorageKey = `ledgerly-app-tour:${userId}`;
+        if (readStoredData(tourStorageKey, null) === "completed") {
+          setTourStep(null);
+        } else {
+          setActivePage("Overview");
+          setTourStep(0);
+        }
       })
       .catch((error) => {
         if (active) setLedgerError(getLedgerLoadError(error));
@@ -774,6 +817,26 @@ function App() {
     setActivePage(page);
   }
 
+  function finishTour() {
+    try {
+      localStorage.setItem(`ledgerly-app-tour:${userId}`, JSON.stringify("completed"));
+    } catch (error) {
+      showToast(`Could not save your tour preference: ${error.message || String(error)}`, "warning");
+    }
+    setTourStep(null);
+    setActivePage("Overview");
+  }
+
+  function goToTourStep(nextStep) {
+    if (nextStep >= APP_TOUR_STEPS.length) {
+      finishTour();
+      return;
+    }
+    const step = APP_TOUR_STEPS[nextStep];
+    setActivePage(step.page);
+    setTourStep(nextStep);
+  }
+
   function dismissMonthlyWrap() {
     localStorage.setItem("ledgerly-monthly-wrap-dismissed", JSON.stringify(monthlyWrapPeriod.key));
     setMonthlyWrapOpen(false);
@@ -963,6 +1026,16 @@ function App() {
       {debtModal && <DebtModal debt={debtModal.debt} currency={currency} onClose={() => setDebtModal(null)} onSave={handleSaveDebt} />}
       {debtPaymentModal && <DebtPaymentModal debt={debtPaymentModal.debt} installment={debtPaymentModal.installment} currency={currency} onClose={() => setDebtPaymentModal(null)} onSave={handleRecordDebtPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
+      {tourStep !== null && (
+        <AppTour
+          step={APP_TOUR_STEPS[tourStep]}
+          stepNumber={tourStep + 1}
+          totalSteps={APP_TOUR_STEPS.length}
+          onBack={() => goToTourStep(tourStep - 1)}
+          onNext={() => goToTourStep(tourStep + 1)}
+          onSkip={finishTour}
+        />
+      )}
       {toast && (
         <div className={`toast ${toastTone}`} role={toastTone === "warning" ? "alert" : "status"}>
           <span className={`toast-check ${toastTone}`}>
@@ -1443,6 +1516,36 @@ function BudgetModal({ budget, categories, currency, onClose, onSave }) {
             <button type="submit" className="primary-button"><Check size={15} /> Save budget</button>
           </div>
         </form>
+      </section>
+    </div>
+  );
+}
+
+function AppTour({ step, stepNumber, totalSteps, onBack, onNext, onSkip }) {
+  const progress = (stepNumber / totalSteps) * 100;
+
+  return (
+    <div className="app-tour-backdrop">
+      <section className="app-tour-card" role="dialog" aria-modal="true" aria-labelledby="app-tour-title">
+        <div className="app-tour-topline">
+          <span className="app-tour-label">LEDGERLY TOUR</span>
+          <button type="button" className="app-tour-skip" onClick={onSkip}>Skip tour</button>
+        </div>
+        <div className="app-tour-progress" aria-label={`Step ${stepNumber} of ${totalSteps}`}>
+          <span style={{ width: `${progress}%` }} />
+        </div>
+        <span className="app-tour-step">STEP {stepNumber} OF {totalSteps} · {step.page.toUpperCase()}</span>
+        <h2 id="app-tour-title">{step.title}</h2>
+        <p>{step.description}</p>
+        <div className="app-tour-actions">
+          <button type="button" className="secondary-button" onClick={onBack} disabled={stepNumber === 1}>
+            <ChevronLeft size={15} /> Back
+          </button>
+          <button type="button" className="primary-button" onClick={onNext} autoFocus>
+            {stepNumber === totalSteps ? "Finish tour" : "Next"}
+            {stepNumber !== totalSteps && <ChevronRight size={15} />}
+          </button>
+        </div>
       </section>
     </div>
   );
