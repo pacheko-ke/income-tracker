@@ -802,7 +802,7 @@ function App() {
     return <AuthScreen initialError={authError} />;
   }
   if (ledgerLoading) {
-    return <AppNotice title="Loading your ledger" message="Fetching your data from Supabase…" />;
+    return <AppNotice title="Loading your ledger" message="Fetching your data from Supabase…" loading />;
   }
   if (ledgerError) {
     return (
@@ -959,7 +959,7 @@ function App() {
       {modalOpen && <TransactionModal transaction={transactionToEdit} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
-      {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} />}
+      {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} onAddCategory={addCategory} />}
       {debtModal && <DebtModal debt={debtModal.debt} currency={currency} onClose={() => setDebtModal(null)} onSave={handleSaveDebt} />}
       {debtPaymentModal && <DebtPaymentModal debt={debtPaymentModal.debt} installment={debtPaymentModal.installment} currency={currency} onClose={() => setDebtPaymentModal(null)} onSave={handleRecordDebtPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
@@ -2050,14 +2050,29 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
   );
 }
 
-function HoldingModal({ holding, currency, categories, onClose, onSave }) {
+function HoldingModal({ holding, currency, categories, onClose, onSave, onAddCategory }) {
   const [name, setName] = useState(holding.name ?? "");
   const [symbol, setSymbol] = useState(holding.symbol ?? "");
   const [category, setCategory] = useState(holding.category ?? categories[0] ?? "Other");
+  const [newType, setNewType] = useState("");
+  const [showNewType, setShowNewType] = useState(false);
+  const [typeError, setTypeError] = useState("");
   const [units, setUnits] = useState(holding.units ? String(holding.units) : "");
   const [costBasis, setCostBasis] = useState(holding.costBasis ? String(holding.costBasis) : "");
   const [currentValue, setCurrentValue] = useState(holding.currentValue !== undefined ? String(holding.currentValue) : "");
   const [error, setError] = useState("");
+
+  async function addType() {
+    const result = await onAddCategory("Investment", newType);
+    if (result.error) {
+      setTypeError(result.error);
+      return;
+    }
+    setCategory(result.category);
+    setNewType("");
+    setTypeError("");
+    setShowNewType(false);
+  }
 
   function submit(event) {
     event.preventDefault();
@@ -2102,7 +2117,27 @@ function HoldingModal({ holding, currency, categories, onClose, onSave }) {
           <label className="form-label">Investment name<input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="e.g. S&P 500 ETF" /></label>
           <div className="form-row">
             <label className="form-label">Symbol <span className="optional-label">Optional</span><input value={symbol} onChange={(event) => setSymbol(event.target.value)} placeholder="e.g. VOO" /></label>
-            <label className="form-label">Type<select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+            <div className="form-label">
+              <span>Type</span>
+              <div className="category-select-row">
+                <select value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Holding type">{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+                <button type="button" className="add-category-button" onClick={() => { setShowNewType(!showNewType); setTypeError(""); }}><Plus size={14} /> New type</button>
+              </div>
+              {showNewType && (
+                <div className="new-category-row">
+                  <input
+                    autoFocus
+                    value={newType}
+                    onChange={(event) => { setNewType(event.target.value); setTypeError(""); }}
+                    onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), addType())}
+                    placeholder="New investment type"
+                    aria-label="New holding type"
+                  />
+                  <button type="button" className="primary-button" onClick={addType}>Add</button>
+                </div>
+              )}
+              {typeError && <div className="form-error category-error">{typeError}</div>}
+            </div>
           </div>
           <div className="form-row">
             <label className="form-label">Units<input type="number" min="0.000001" step="any" value={units} onChange={(event) => { setUnits(event.target.value); setError(""); }} placeholder="0" /></label>
@@ -2384,13 +2419,24 @@ function TransactionModal({ transaction, onClose, onSave, onAddCategory, onCreat
   );
 }
 
-function AppNotice({ title, message, action }) {
+function AppNotice({ title, message, action, loading = false }) {
   return (
     <main className="auth-page">
       <section className="auth-card" aria-live="polite">
         <img src="/icon.svg" alt="" className="auth-logo" />
-        <h1>{title}</h1>
-        <p>{message}</p>
+        {loading ? (
+          <div className="ledger-loading-indicator" role="status">
+            <span className="sr-only">{title}</span>
+            <span className="ledger-loading-dot" aria-hidden="true" />
+            <span className="ledger-loading-dot" aria-hidden="true" />
+            <span className="ledger-loading-dot" aria-hidden="true" />
+          </div>
+        ) : (
+          <>
+            <h1>{title}</h1>
+            <p>{message}</p>
+          </>
+        )}
         {action && <div className="auth-actions">{action}</div>}
       </section>
     </main>
