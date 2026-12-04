@@ -1,0 +1,894 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowDownLeft,
+  ArrowDownRight,
+  ArrowLeftRight,
+  ArrowUpRight,
+  BarChart3,
+  BriefcaseBusiness,
+  CalendarDays,
+  CarFront,
+  Check,
+  ChevronDown,
+  Coffee,
+  Download,
+  FileText,
+  Filter,
+  HeartPulse,
+  House,
+  MoreHorizontal,
+  Moon,
+  Plus,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Sun,
+  Trash2,
+  Utensils,
+  Wallet,
+  X,
+} from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+const CATEGORIES = {
+  Expense: ["Food & drink", "Transport", "Shopping", "Housing", "Health", "Entertainment", "Other"],
+  Income: ["Salary", "Freelance", "Business", "Gift", "Other"],
+  Investment: ["Stocks", "Funds", "Crypto", "Retirement", "Other"],
+};
+
+const CATEGORY_COLORS = {
+  "Food & drink": "#f0a66d",
+  Transport: "#7d9dce",
+  Shopping: "#a68bd1",
+  Housing: "#70aaa0",
+  Health: "#dc8290",
+  Entertainment: "#e5c15f",
+  Other: "#9baba5",
+  Salary: "#75ae8e",
+  Freelance: "#8e9be0",
+  Business: "#e5a56e",
+  Gift: "#d889ad",
+  Stocks: "#8e9be0",
+  Funds: "#70aaa0",
+  Crypto: "#e5a56e",
+  Retirement: "#75ae8e",
+};
+
+const CURRENCY_OPTIONS = [
+  { code: "USD", label: "USD · US Dollar" },
+  { code: "KES", label: "KES · Kenyan Shilling" },
+  { code: "EUR", label: "EUR · Euro" },
+  { code: "GBP", label: "GBP · British Pound" },
+  { code: "CAD", label: "CAD · Canadian Dollar" },
+  { code: "AUD", label: "AUD · Australian Dollar" },
+];
+
+const categoryIcons = {
+  "Food & drink": Utensils,
+  Transport: CarFront,
+  Shopping: ShoppingBag,
+  Housing: House,
+  Health: HeartPulse,
+  Entertainment: Coffee,
+  Salary: BriefcaseBusiness,
+  Freelance: FileText,
+  Stocks: BarChart3,
+  Funds: BarChart3,
+};
+
+const sampleTransactions = [
+  { id: "demo-1", name: "Monthly salary", category: "Salary", type: "Income", amount: 4850, date: daysAgo(1), note: "Acme Studio" },
+  { id: "demo-2", name: "Groceries", category: "Food & drink", type: "Expense", amount: 86.4, date: daysAgo(1), note: "Whole Foods" },
+  { id: "demo-3", name: "Index fund", category: "Funds", type: "Investment", amount: 350, date: daysAgo(2), note: "Monthly contribution" },
+  { id: "demo-4", name: "Coffee & lunch", category: "Food & drink", type: "Expense", amount: 24.5, date: daysAgo(2), note: "Blue Bottle" },
+  { id: "demo-5", name: "Electric bill", category: "Housing", type: "Expense", amount: 92.15, date: daysAgo(3), note: "Utilities" },
+  { id: "demo-6", name: "Ride share", category: "Transport", type: "Expense", amount: 18.75, date: daysAgo(4), note: "Uber" },
+  { id: "demo-7", name: "Freelance project", category: "Freelance", type: "Income", amount: 720, date: daysAgo(5), note: "Brand identity" },
+  { id: "demo-8", name: "Running shoes", category: "Shopping", type: "Expense", amount: 118, date: daysAgo(6), note: "New Balance" },
+  { id: "demo-9", name: "Gym membership", category: "Health", type: "Expense", amount: 49, date: daysAgo(8), note: "Monthly" },
+  { id: "demo-10", name: "Dinner with friends", category: "Food & drink", type: "Expense", amount: 64.8, date: daysAgo(10), note: "Local Kitchen" },
+  { id: "demo-11", name: "Streaming services", category: "Entertainment", type: "Expense", amount: 22.99, date: daysAgo(12), note: "Monthly subscriptions" },
+  { id: "demo-12", name: "Rent", category: "Housing", type: "Expense", amount: 1450, date: daysAgo(14), note: "April rent" },
+  { id: "demo-13", name: "ETF purchase", category: "Stocks", type: "Investment", amount: 250, date: daysAgo(17), note: "Long-term portfolio" },
+  { id: "demo-14", name: "Train pass", category: "Transport", type: "Expense", amount: 78, date: daysAgo(19), note: "Monthly pass" },
+  { id: "demo-15", name: "Consulting work", category: "Freelance", type: "Income", amount: 480, date: daysAgo(23), note: "Strategy session" },
+  { id: "demo-16", name: "Groceries", category: "Food & drink", type: "Expense", amount: 93.2, date: daysAgo(27), note: "Market Street" },
+  { id: "demo-17", name: "Weekend getaway", category: "Entertainment", type: "Expense", amount: 165, date: daysAgo(34), note: "Accommodation" },
+  { id: "demo-18", name: "Monthly salary", category: "Salary", type: "Income", amount: 4850, date: daysAgo(35), note: "Acme Studio" },
+  { id: "demo-19", name: "Rent", category: "Housing", type: "Expense", amount: 1450, date: daysAgo(44), note: "Last month's rent" },
+  { id: "demo-20", name: "Index fund", category: "Funds", type: "Investment", amount: 350, date: daysAgo(47), note: "Monthly contribution" },
+  { id: "demo-21", name: "Freelance project", category: "Freelance", type: "Income", amount: 560, date: daysAgo(52), note: "Website refresh" },
+];
+
+function daysAgo(days) {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return toDateInput(date);
+}
+
+function toDateInput(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function readStoredData(key, fallback) {
+  try {
+    const stored = localStorage.getItem(key);
+    return stored === null ? fallback : JSON.parse(stored);
+  } catch {
+    return fallback;
+  }
+}
+
+function formatCurrency(value, currency, compact = false) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    maximumFractionDigits: compact ? 0 : 2,
+    notation: compact ? "compact" : "standard",
+  }).format(value);
+}
+
+function formatDate(value) {
+  return new Date(`${value}T12:00:00`).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function startOfMonth(monthOffset = 0) {
+  const date = new Date();
+  return new Date(date.getFullYear(), date.getMonth() + monthOffset, 1);
+}
+
+function getMonthLabel(date) {
+  return date.toLocaleDateString(undefined, { month: "short" });
+}
+
+function getRangeStart(range) {
+  const date = new Date();
+  if (range === "30 days") date.setDate(date.getDate() - 30);
+  else if (range === "90 days") date.setDate(date.getDate() - 90);
+  else if (range === "This year") date.setMonth(0, 1);
+  else return null;
+  return toDateInput(date);
+}
+
+function getInitialTransactions() {
+  return readStoredData("ledgerly-transactions", null) ?? sampleTransactions;
+}
+
+function getInitialCustomCategories() {
+  const stored = readStoredData("ledgerly-custom-categories", {});
+  return Object.fromEntries(
+    Object.keys(CATEGORIES).map((type) => [
+      type,
+      Array.isArray(stored[type])
+        ? stored[type]
+          .filter((category) => typeof category === "string")
+          .map((category) => category.trim())
+          .filter((category) => category && !CATEGORIES[type].some((base) => base.toLowerCase() === category.toLowerCase()))
+        : [],
+    ]),
+  );
+}
+
+function App() {
+  const [transactions, setTransactions] = useState(getInitialTransactions);
+  const [customCategories, setCustomCategories] = useState(getInitialCustomCategories);
+  const [currency, setCurrency] = useState(() => readStoredData("ledgerly-currency", "KES"));
+  const [theme, setTheme] = useState(() => {
+    const stored = readStoredData("ledgerly-theme", null);
+    return stored === "light" || stored === "dark"
+      ? stored
+      : window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+  });
+  const [activePage, setActivePage] = useState("Overview");
+  const [range, setRange] = useState("30 days");
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("All types");
+  const [categoryFilter, setCategoryFilter] = useState("All categories");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [installPrompt, setInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    localStorage.setItem("ledgerly-theme", JSON.stringify(theme));
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#121713" : "#217346");
+  }, [theme]);
+
+  useEffect(() => {
+    function handleBeforeInstallPrompt(event) {
+      event.preventDefault();
+      setInstallPrompt(event);
+    }
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", () => setInstallPrompt(null));
+    return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+  }, []);
+
+  async function installApp() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  }
+
+  const categoryOptions = useMemo(
+    () => Object.fromEntries(Object.keys(CATEGORIES).map((type) => [type, [...CATEGORIES[type], ...customCategories[type]]])),
+    [customCategories],
+  );
+
+  const isDemo = transactions.some((transaction) => transaction.id.startsWith("demo-"));
+
+  function updateTransactions(nextTransactions) {
+    setTransactions(nextTransactions);
+    localStorage.setItem("ledgerly-transactions", JSON.stringify(nextTransactions));
+  }
+
+  function updateCurrency(nextCurrency) {
+    setCurrency(nextCurrency);
+    localStorage.setItem("ledgerly-currency", JSON.stringify(nextCurrency));
+  }
+
+  function addCategory(type, value) {
+    const name = value.trim();
+    const existing = categoryOptions[type] ?? [];
+    if (!name) return { error: "Enter a category name." };
+    if (existing.some((category) => category.toLowerCase() === name.toLowerCase())) {
+      return { error: "That category already exists." };
+    }
+
+    const nextCategories = { ...customCategories, [type]: [...customCategories[type], name] };
+    setCustomCategories(nextCategories);
+    localStorage.setItem("ledgerly-custom-categories", JSON.stringify(nextCategories));
+    return { category: name };
+  }
+
+  const filteredTransactions = useMemo(() => {
+    const startDate = getRangeStart(range);
+    return transactions
+      .filter((transaction) => !startDate || transaction.date >= startDate)
+      .filter((transaction) => typeFilter === "All types" || transaction.type === typeFilter)
+      .filter((transaction) => categoryFilter === "All categories" || transaction.category === categoryFilter)
+      .filter((transaction) => {
+        const query = search.trim().toLowerCase();
+        return !query || `${transaction.name} ${transaction.category} ${transaction.note ?? ""}`.toLowerCase().includes(query);
+      })
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [transactions, range, typeFilter, categoryFilter, search]);
+
+  const totals = useMemo(() => {
+    const inRange = transactions.filter((transaction) => {
+      const startDate = getRangeStart(range);
+      return !startDate || transaction.date >= startDate;
+    });
+    const income = inRange.filter((item) => item.type === "Income").reduce((sum, item) => sum + item.amount, 0);
+    const expenses = inRange.filter((item) => item.type === "Expense").reduce((sum, item) => sum + item.amount, 0);
+    const investments = inRange.filter((item) => item.type === "Investment").reduce((sum, item) => sum + item.amount, 0);
+    return { income, expenses, investments, net: income - expenses - investments };
+  }, [transactions, range]);
+
+  const monthlyData = useMemo(() => {
+    return Array.from({ length: 6 }, (_, index) => {
+      const month = startOfMonth(index - 5);
+      const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+      const monthTransactions = transactions.filter((item) => item.date.startsWith(monthKey));
+      const income = monthTransactions.filter((item) => item.type === "Income").reduce((sum, item) => sum + item.amount, 0);
+      const expenses = monthTransactions.filter((item) => item.type === "Expense").reduce((sum, item) => sum + item.amount, 0);
+      const investments = monthTransactions.filter((item) => item.type === "Investment").reduce((sum, item) => sum + item.amount, 0);
+      return { month: getMonthLabel(month), income, expenses, investments, net: income - expenses - investments };
+    });
+  }, [transactions]);
+
+  const expenseCategories = useMemo(() => {
+    const expenses = transactions
+      .filter((item) => item.type === "Expense" && (!getRangeStart(range) || item.date >= getRangeStart(range)))
+      .reduce((groups, item) => {
+        groups[item.category] = (groups[item.category] ?? 0) + item.amount;
+        return groups;
+      }, {});
+    return Object.entries(expenses)
+      .map(([name, value]) => ({ name, value, color: CATEGORY_COLORS[name] ?? "#9baba5" }))
+      .sort((a, b) => b.value - a.value);
+  }, [transactions, range]);
+
+  const personTransfers = useMemo(() => {
+    const startDate = getRangeStart(range);
+    return transactions
+      .filter((transaction) => transaction.isPersonTransfer && transaction.person?.trim())
+      .filter((transaction) => !startDate || transaction.date >= startDate)
+      .sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date))
+      .slice(0, 10);
+  }, [transactions, range]);
+
+  const biggestCategory = expenseCategories[0];
+  const previousMonth = monthlyData[monthlyData.length - 2];
+  const currentMonth = monthlyData[monthlyData.length - 1];
+  const expenseChange = previousMonth?.expenses
+    ? ((currentMonth.expenses - previousMonth.expenses) / previousMonth.expenses) * 100
+    : null;
+
+  function handleAddTransaction(transaction) {
+    updateTransactions([transaction, ...transactions]);
+    setModalOpen(false);
+    setToast("Transaction added");
+    window.setTimeout(() => setToast(""), 2600);
+  }
+
+  function handleDeleteTransaction(id) {
+    updateTransactions(transactions.filter((transaction) => transaction.id !== id));
+  }
+
+  function clearDemoTransactions() {
+    updateTransactions([]);
+    setToast("Sample transactions cleared");
+    window.setTimeout(() => setToast(""), 2600);
+  }
+
+  function exportTransactions() {
+    const rows = [
+      ["Date", "Name", "Type", "Category", "Amount", "Transaction cost", "Note"],
+      ...filteredTransactions.map((transaction) => [
+        transaction.date,
+        transaction.name,
+        transaction.type,
+        transaction.category,
+        transaction.amount,
+        transaction.cost ?? 0,
+        transaction.note ?? "",
+      ]),
+    ];
+    rows[0].push("Person transfer", "Person");
+    filteredTransactions.forEach((transaction, index) => {
+      rows[index + 1].push(transaction.isPersonTransfer ? "Yes" : "No", transaction.person ?? "");
+    });
+    const csv = rows.map((row) => row.map((field) => `"${String(field).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "ledgerly-transactions.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function navigate(page) {
+    setActivePage(page);
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="workbook-header">
+        <div className="workbook-brand">
+          <div className="brand-mark"><Wallet size={18} /></div>
+          <div><strong>Money tracker</strong><span>Personal workbook</span></div>
+        </div>
+        <nav className="sheet-tabs" aria-label="Workbook sheets">
+          {["Overview", "Transactions", "Analytics"].map((page) => (
+            <button key={page} className={`sheet-tab ${activePage === page ? "active" : ""}`} onClick={() => navigate(page)}>
+              {page}{page === "Transactions" && <span>{transactions.length}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="workbook-actions">
+          {installPrompt && (
+            <button type="button" className="install-button" onClick={installApp}>
+              <Download size={15} /> Install app
+            </button>
+          )}
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+          >
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <label className="workbook-currency">
+            <span>Currency</span>
+            <select value={currency} onChange={(event) => updateCurrency(event.target.value)} aria-label="Display currency">
+              {CURRENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.code}</option>)}
+            </select>
+          </label>
+          <button className="primary-button" onClick={() => setModalOpen(true)}><Plus size={16} /> Add transaction</button>
+        </div>
+      </header>
+
+      <main className="main-content">
+        <div className="page-content">
+          {isDemo && (
+            <div className="demo-banner">
+              <span><Sparkles size={15} /> Previewing with sample data — your entries stay private on this device.</span>
+              <button onClick={clearDemoTransactions}>Clear sample data <X size={13} /></button>
+            </div>
+          )}
+
+          {activePage === "Overview" && (
+            <OverviewPage
+              currency={currency}
+              totals={totals}
+              monthlyData={monthlyData}
+              expenseCategories={expenseCategories}
+              biggestCategory={biggestCategory}
+              expenseChange={expenseChange}
+              transactions={filteredTransactions}
+              range={range}
+              setRange={setRange}
+              onAdd={() => setModalOpen(true)}
+              onNavigate={navigate}
+              onExport={exportTransactions}
+              onDelete={handleDeleteTransaction}
+            />
+          )}
+
+          {activePage === "Transactions" && (
+            <TransactionsPage
+              transactions={filteredTransactions}
+              currency={currency}
+              range={range}
+              setRange={setRange}
+              search={search}
+              setSearch={setSearch}
+              typeFilter={typeFilter}
+              setTypeFilter={setTypeFilter}
+              categoryFilter={categoryFilter}
+              setCategoryFilter={setCategoryFilter}
+              categories={Object.values(categoryOptions).flat()}
+              onAdd={() => setModalOpen(true)}
+              onExport={exportTransactions}
+              onDelete={handleDeleteTransaction}
+            />
+          )}
+
+          {activePage === "Analytics" && (
+            <AnalyticsPage
+              currency={currency}
+              totals={totals}
+              monthlyData={monthlyData}
+              expenseCategories={expenseCategories}
+              biggestCategory={biggestCategory}
+              expenseChange={expenseChange}
+              personTransfers={personTransfers}
+              range={range}
+              setRange={setRange}
+              onAdd={() => setModalOpen(true)}
+            />
+          )}
+        </div>
+      </main>
+
+      {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} categories={categoryOptions} currency={currency} />}
+      {toast && <div className="toast"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
+    </div>
+  );
+}
+
+function PageHeading({ eyebrow, title, description, children }) {
+  return (
+    <div className="page-heading">
+      <div>
+        <div className="eyebrow">{eyebrow}</div>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {children && <div className="heading-actions">{children}</div>}
+    </div>
+  );
+}
+
+function RangeSelect({ range, setRange }) {
+  return (
+    <label className="range-select">
+      <CalendarDays size={15} />
+      <select value={range} onChange={(event) => setRange(event.target.value)} aria-label="Select date range">
+        {["30 days", "90 days", "This year", "All time"].map((item) => <option key={item}>{item}</option>)}
+      </select>
+      <ChevronDown size={14} />
+    </label>
+  );
+}
+
+function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, onAdd, onNavigate, onExport, onDelete }) {
+  return (
+    <>
+      <PageHeading eyebrow="YOUR MONEY, IN FOCUS" title="Overview" description="Income, spending, and investments.">
+        <RangeSelect range={range} setRange={setRange} />
+      </PageHeading>
+
+      <section className="summary-grid" aria-label="Financial summary">
+        <SummaryCard title="Total income" amount={totals.income} currency={currency} icon={ArrowDownLeft} tone="green" footnote="Money in" />
+        <SummaryCard title="Total spending" amount={totals.expenses} currency={currency} icon={ArrowUpRight} tone="coral" footnote="Money out" change={expenseChange} />
+        <SummaryCard title="Invested" amount={totals.investments} currency={currency} icon={BarChart3} tone="purple" footnote="Building your future" />
+        <SummaryCard title="Net cash flow" amount={totals.net} currency={currency} icon={Wallet} tone="blue" footnote="Income − spending − investing" />
+      </section>
+
+      <section className="insight-strip">
+        <span className="insight-sparkle"><Sparkles size={16} /></span>
+        <div className="insight-copy"><strong>Your money has a story.</strong><span>{biggestCategory ? `${biggestCategory.name} is your biggest spending category at ${formatCurrency(biggestCategory.value, currency)} this period.` : "Add a few transactions and your personal spending insights will show up here."}</span></div>
+        <button onClick={() => onNavigate("Analytics")}>See insights <ArrowUpRight size={15} /></button>
+      </section>
+
+      <div className="dashboard-grid">
+        <section className="panel trend-panel">
+          <div className="panel-heading">
+            <div><h2>Money over time</h2><p>Your income, spending, and investments</p></div>
+            <button className="subtle-select" onClick={() => onNavigate("Analytics")}>Last 6 months <ChevronDown size={14} /></button>
+          </div>
+          <div className="chart-legend">
+            <span><i className="legend-dot income-dot" /> Income</span>
+            <span><i className="legend-dot expense-dot" /> Spending</span>
+            <span><i className="legend-dot investment-dot" /> Investing</span>
+          </div>
+          <div className="trend-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={monthlyData} margin={{ top: 8, right: 6, left: -13, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#65a986" stopOpacity={0.17} /><stop offset="95%" stopColor="#65a986" stopOpacity={0} /></linearGradient>
+                  <linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ed917d" stopOpacity={0.14} /><stop offset="95%" stopColor="#ed917d" stopOpacity={0} /></linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="#edf0ed" strokeDasharray="3 4" />
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#59655c", fontSize: 12 }} dy={10} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fill: "#59655c", fontSize: 12 }} tickFormatter={(value) => formatCurrency(value, currency, true)} />
+                <Tooltip content={<ChartTooltip currency={currency} />} />
+                <Area type="monotone" dataKey="income" name="Income" stroke="#62a783" strokeWidth={2.4} fill="url(#incomeFill)" activeDot={{ r: 4, strokeWidth: 0 }} />
+                <Area type="monotone" dataKey="expenses" name="Spending" stroke="#e98e7b" strokeWidth={2.4} fill="url(#expenseFill)" activeDot={{ r: 4, strokeWidth: 0 }} />
+                <Area type="monotone" dataKey="investments" name="Investing" stroke="#9886ca" strokeWidth={2} fill="transparent" activeDot={{ r: 4, strokeWidth: 0 }} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="panel category-panel">
+          <div className="panel-heading"><div><h2>Where it goes</h2><p>Spending by category</p></div><button className="icon-button more-button" aria-label="More category options"><MoreHorizontal size={19} /></button></div>
+          {expenseCategories.length ? (
+            <>
+              <div className="donut-wrap">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={expenseCategories} dataKey="value" nameKey="name" innerRadius={62} outerRadius={83} paddingAngle={3} stroke="none">
+                      {expenseCategories.map((entry) => <Cell key={entry.name} fill={entry.color} />)}
+                    </Pie>
+                    <Tooltip content={<ChartTooltip currency={currency} />} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="donut-center"><span>total spent</span><strong>{formatCurrency(totals.expenses, currency, true)}</strong></div>
+              </div>
+              <div className="category-legend">
+                {expenseCategories.slice(0, 4).map((category) => (
+                  <div className="category-legend-row" key={category.name}>
+                    <span><i className="legend-dot" style={{ backgroundColor: category.color }} />{category.name}</span>
+                    <strong>{formatCurrency(category.value, currency, true)}</strong>
+                  </div>
+                ))}
+                {expenseCategories.length > 4 && <button className="view-categories" onClick={() => onNavigate("Analytics")}>+ {expenseCategories.length - 4} more categories</button>}
+              </div>
+            </>
+          ) : <EmptyChart onAdd={onAdd} />}
+        </section>
+      </div>
+
+      <section className="panel transactions-panel">
+        <div className="panel-heading transaction-heading">
+          <div><h2>Recent transactions</h2><p>Your latest money moves</p></div>
+          <button className="text-button" onClick={() => onNavigate("Transactions")}>View all <ArrowUpRight size={15} /></button>
+        </div>
+        {transactions.length ? (
+          <TransactionTable transactions={transactions.slice(0, 5)} currency={currency} onDelete={onDelete} compact />
+        ) : <EmptyTransactions onAdd={onAdd} />}
+        <div className="transaction-footer">
+          <span>Showing {Math.min(transactions.length, 5)} of {transactions.length} transactions</span>
+          <button className="export-button" onClick={onExport}><Download size={14} /> Export CSV</button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function SummaryCard({ title, amount, currency, icon: Icon, tone, footnote, change, isPercent = false }) {
+  return (
+    <article className="summary-card">
+      <div className="summary-top"><span>{title}</span><span className={`summary-icon ${tone}`}><Icon size={17} strokeWidth={2} /></span></div>
+      <div className="summary-amount">{isPercent ? `${amount.toFixed(0)}%` : formatCurrency(amount, currency)}</div>
+      <div className="summary-footnote">
+        {change !== undefined && change !== null ? (
+          <span className={`change-pill ${change <= 0 ? "positive" : "negative"}`}>{change <= 0 ? <ArrowDownRight size={13} /> : <ArrowUpRight size={13} />}{Math.abs(change).toFixed(0)}%</span>
+        ) : <span className={`footnote-dot ${tone}`} />}
+        <span>{change !== undefined && change !== null ? "vs. last month" : footnote}</span>
+      </div>
+    </article>
+  );
+}
+
+function ChartTooltip({ active, payload, label, currency }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="chart-tooltip">
+      {label && <strong className="tooltip-label">{label}</strong>}
+      {payload.map((item) => (
+        <div key={item.name} className="tooltip-row"><span><i className="legend-dot" style={{ backgroundColor: item.color }} />{item.name}</span><strong>{formatCurrency(item.value, currency)}</strong></div>
+      ))}
+    </div>
+  );
+}
+
+function EmptyChart({ onAdd }) {
+  return <div className="empty-chart"><div className="empty-chart-icon"><BarChart3 size={22} /></div><strong>Nothing to chart yet</strong><span>Add an expense to see your spending breakdown.</span><button onClick={onAdd}>Add transaction <Plus size={14} /></button></div>;
+}
+
+function EmptyTransactions({ onAdd }) {
+  return <div className="empty-transactions"><div className="empty-chart-icon"><ArrowLeftRight size={21} /></div><strong>Your money story starts here</strong><span>Log your first transaction to see it appear in your ledger.</span><button className="primary-button" onClick={onAdd}><Plus size={16} /> Add your first transaction</button></div>;
+}
+
+function TransactionsPage({ transactions, currency, range, setRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onDelete }) {
+  const uniqueCategories = [...new Set(categories)];
+  return (
+    <>
+      <PageHeading eyebrow="YOUR LEDGER" title="Transactions" description="Every dollar, accounted for.">
+        <button className="secondary-button" onClick={onExport}><Download size={16} /> Export CSV</button>
+      </PageHeading>
+      <section className="panel all-transactions-panel">
+        <div className="transaction-toolbar">
+          <div className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search transactions..." aria-label="Search transactions" />{search && <button onClick={() => setSearch("")} aria-label="Clear search"><X size={15} /></button>}</div>
+          <div className="filter-controls">
+            <label className="filter-select"><Filter size={15} /><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label="Filter by transaction type">{["All types", "Expense", "Income", "Investment"].map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>
+            <label className="filter-select category-filter"><select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Filter by category">{["All categories", ...uniqueCategories].map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>
+            <RangeSelect range={range} setRange={setRange} />
+          </div>
+        </div>
+        {transactions.length ? <TransactionTable transactions={transactions} currency={currency} onDelete={onDelete} /> : (
+          <div className="empty-transactions"><div className="empty-chart-icon"><Search size={20} /></div><strong>No transactions found</strong><span>Try changing your search or filters, or add a new transaction.</span><button className="primary-button" onClick={onAdd}><Plus size={16} /> Add transaction</button></div>
+        )}
+        <div className="transaction-footer"><span>{transactions.length} transaction{transactions.length === 1 ? "" : "s"}</span><button className="export-button" onClick={onExport}><Download size={14} /> Export CSV</button></div>
+      </section>
+    </>
+  );
+}
+
+function AnalyticsPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, personTransfers, range, setRange, onAdd }) {
+  const highestIncomeMonth = [...monthlyData].sort((a, b) => b.income - a.income)[0];
+  const monthlySavingsRate = totals.income > 0 ? Math.max(0, ((totals.income - totals.expenses - totals.investments) / totals.income) * 100) : 0;
+  return (
+    <>
+      <PageHeading eyebrow="THE BIGGER PICTURE" title="Analytics" description="Spending and income patterns.">
+        <RangeSelect range={range} setRange={setRange} />
+      </PageHeading>
+      <section className="analytics-highlight">
+        <div className="highlight-icon"><Sparkles size={19} /></div>
+        <div><span className="highlight-eyebrow">A LITTLE PERSPECTIVE</span><p>{biggestCategory ? `You spent ${formatCurrency(biggestCategory.value, currency)} on ${biggestCategory.name.toLowerCase()} during this period${expenseChange !== null ? `, ${expenseChange <= 0 ? `${Math.abs(expenseChange).toFixed(0)}% less than last month` : `${expenseChange.toFixed(0)}% more than last month`}` : ""}.` : "Add some transactions to discover patterns in your spending."} {totals.income > 0 ? `Your savings rate is ${monthlySavingsRate.toFixed(0)}%.` : ""}</p></div>
+      </section>
+      <section className="summary-grid analytics-summary">
+        <SummaryCard title="Income" amount={totals.income} currency={currency} icon={ArrowDownLeft} tone="green" footnote="Money received" />
+        <SummaryCard title="Spending" amount={totals.expenses} currency={currency} icon={ArrowUpRight} tone="coral" footnote="Everyday expenses" change={expenseChange} />
+        <SummaryCard title="Investments" amount={totals.investments} currency={currency} icon={BarChart3} tone="purple" footnote="Contributions made" />
+        <SummaryCard title="Savings rate" amount={monthlySavingsRate} currency="USD" icon={Wallet} tone="blue" footnote={`${monthlySavingsRate.toFixed(0)}% of income`} isPercent />
+      </section>
+      <div className="analytics-grid">
+        <section className="panel analytics-trend">
+          <div className="panel-heading"><div><h2>Cash flow breakdown</h2><p>Income, spending, and investing by month</p></div></div>
+          <div className="chart-legend"><span><i className="legend-dot income-dot" /> Income</span><span><i className="legend-dot expense-dot" /> Spending</span><span><i className="legend-dot investment-dot" /> Investing</span></div>
+          <div className="analytics-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={monthlyData} margin={{ top: 10, right: 14, left: 0, bottom: 0 }}>
+                <defs><linearGradient id="analyticsIncome" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#65a986" stopOpacity={0.16} /><stop offset="100%" stopColor="#65a986" stopOpacity={0} /></linearGradient><linearGradient id="analyticsExpenses" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#ed917d" stopOpacity={0.12} /><stop offset="100%" stopColor="#ed917d" stopOpacity={0} /></linearGradient></defs>
+                <CartesianGrid vertical={false} stroke="#edf0ed" strokeDasharray="3 4" />
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#59655c", fontSize: 12 }} dy={12} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fill: "#59655c", fontSize: 12 }} tickFormatter={(value) => formatCurrency(value, currency, true)} />
+                <Tooltip content={<ChartTooltip currency={currency} />} />
+                <Area type="monotone" dataKey="income" name="Income" stroke="#62a783" strokeWidth={2.5} fill="url(#analyticsIncome)" activeDot={{ r: 4, strokeWidth: 0 }} />
+                <Area type="monotone" dataKey="expenses" name="Spending" stroke="#e98e7b" strokeWidth={2.5} fill="url(#analyticsExpenses)" activeDot={{ r: 4, strokeWidth: 0 }} />
+                <Area type="monotone" dataKey="investments" name="Investing" stroke="#9886ca" strokeWidth={2} fill="transparent" activeDot={{ r: 4, strokeWidth: 0 }} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+        <section className="panel spending-panel">
+          <div className="panel-heading"><div><h2>Spending breakdown</h2><p>Where your expenses go</p></div></div>
+          {expenseCategories.length ? (
+            <div className="spending-list">
+              {expenseCategories.map((category) => {
+                const percent = totals.expenses ? (category.value / totals.expenses) * 100 : 0;
+                return <div className="spending-item" key={category.name}>
+                  <div className="spending-item-top"><span><i className="legend-dot" style={{ backgroundColor: category.color }} />{category.name}</span><strong>{formatCurrency(category.value, currency)}</strong></div>
+                  <div className="spending-track"><div style={{ width: `${percent}%`, backgroundColor: category.color }} /></div>
+                  <span className="spending-percent">{percent.toFixed(0)}% of spending</span>
+                </div>;
+              })}
+            </div>
+          ) : <EmptyChart onAdd={onAdd} />}
+        </section>
+      </div>
+      <section className="panel person-transfers-panel">
+        <div className="panel-heading">
+          <div><h2>Top 10 person-to-person transfers</h2><p>Largest sent and received transfers in this period</p></div>
+        </div>
+        {personTransfers.length ? (
+          <div className="table-scroll">
+            <table className="transaction-table">
+              <thead><tr><th>PERSON</th><th>TRANSACTION</th><th>DIRECTION</th><th>DATE</th><th className="amount-heading">AMOUNT</th></tr></thead>
+              <tbody>
+                {personTransfers.map((transfer) => (
+                  <tr key={transfer.id}>
+                    <td className="transfer-person">{transfer.person}</td>
+                    <td>{transfer.name}</td>
+                    <td><span className={`type-badge ${transfer.type.toLowerCase()}`}>{transfer.type === "Expense" ? "Sent" : "Received"}</span></td>
+                    <td className="date-cell">{formatDate(transfer.date)}</td>
+                    <td className={`amount-cell ${transfer.type.toLowerCase()}`}>{formatCurrency(transfer.amount, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-transactions transfer-empty">
+            <div className="empty-chart-icon"><ArrowLeftRight size={20} /></div>
+            <strong>No person-to-person transfers yet</strong>
+            <span>Tag an expense or income as a person-to-person transfer when adding it.</span>
+            <button className="primary-button" onClick={onAdd}><Plus size={15} /> Add transfer</button>
+          </div>
+        )}
+      </section>
+      <section className="panel observations-panel">
+        <div className="panel-heading"><div><h2>Worth a look</h2><p>A few helpful things your numbers reveal</p></div><Sparkles size={18} className="observation-sparkle" /></div>
+        <div className="observations-grid">
+          <div className="observation-card"><span className="observation-number">01</span><div><strong>Your biggest spending category</strong><p>{biggestCategory ? `${biggestCategory.name} accounts for ${totals.expenses ? ((biggestCategory.value / totals.expenses) * 100).toFixed(0) : 0}% of your spending at ${formatCurrency(biggestCategory.value, currency)}.` : "Your category breakdown will appear here once you log expenses."}</p></div></div>
+          <div className="observation-card"><span className="observation-number">02</span><div><strong>Your best income month</strong><p>{highestIncomeMonth?.income ? `${highestIncomeMonth.month} has been your strongest month, with ${formatCurrency(highestIncomeMonth.income, currency)} in income.` : "Track income to see which month brings in the most."}</p></div></div>
+          <div className="observation-card"><span className="observation-number">03</span><div><strong>Keep building your future</strong><p>{totals.investments ? `You've invested ${formatCurrency(totals.investments, currency)} in this period. Consistency matters more than timing.` : "Log investment contributions alongside everyday spending for a fuller picture."}</p></div></div>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function TransactionTable({ transactions, currency, onDelete, compact = false }) {
+  return (
+    <div className="table-scroll">
+      <table className="transaction-table">
+        <thead><tr><th>TRANSACTION</th><th>CATEGORY</th><th>DATE</th><th>TYPE</th><th className="amount-heading">AMOUNT</th><th className="amount-heading">COST</th><th className="action-heading"><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {transactions.map((transaction) => {
+            const Icon = categoryIcons[transaction.category] ?? (transaction.type === "Income" ? ArrowDownLeft : transaction.type === "Investment" ? BarChart3 : Wallet);
+            return (
+              <tr key={transaction.id}>
+                <td><div className="transaction-name-cell"><span className={`transaction-icon ${transaction.type.toLowerCase()}`}><Icon size={17} strokeWidth={1.9} /></span><span className="transaction-name-text"><strong>{transaction.name}</strong>{transaction.note && <small>{transaction.note}</small>}</span></div></td>
+                <td><span className="category-chip"><i className="legend-dot" style={{ backgroundColor: CATEGORY_COLORS[transaction.category] ?? "#9baba5" }} />{transaction.category}</span></td>
+                <td className="date-cell">{formatDate(transaction.date)}</td>
+                <td><span className={`type-badge ${transaction.type.toLowerCase()}`}>{transaction.type}</span></td>
+                <td className={`amount-cell ${transaction.type.toLowerCase()}`}>{transaction.type === "Income" ? "+" : "−"}{formatCurrency(transaction.amount, currency)}</td>
+                <td className="amount-cell">{formatCurrency(transaction.cost ?? 0, currency)}</td>
+                <td className="action-cell"><button className="delete-button" onClick={() => onDelete(transaction.id)} aria-label={`Delete ${transaction.name}`} title="Delete transaction"><Trash2 size={15} /></button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function TransactionModal({ onClose, onSave, onAddCategory, categories, currency }) {
+  const [type, setType] = useState("Expense");
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [cost, setCost] = useState("");
+  const [category, setCategory] = useState(CATEGORIES.Expense[0]);
+  const [date, setDate] = useState(toDateInput(new Date()));
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [isPersonTransfer, setIsPersonTransfer] = useState(false);
+  const [person, setPerson] = useState("");
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [newCategory, setNewCategory] = useState("");
+  const [categoryError, setCategoryError] = useState("");
+
+  function changeType(nextType) {
+    setType(nextType);
+    setCategory(categories[nextType][0]);
+    setShowNewCategory(false);
+    setNewCategory("");
+    setCategoryError("");
+  }
+
+  function saveCategory() {
+    const result = onAddCategory(type, newCategory);
+    if (result.error) {
+      setCategoryError(result.error);
+      return;
+    }
+    setCategory(result.category);
+    setNewCategory("");
+    setShowNewCategory(false);
+    setCategoryError("");
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    const numericAmount = Number(amount);
+    const numericCost = cost.trim() === "" ? 0 : Number(cost);
+    if (!name.trim()) {
+      setError("Give this transaction a name.");
+      return;
+    }
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setError("Enter an amount greater than zero.");
+      return;
+    }
+    if (!Number.isFinite(numericCost) || numericCost < 0) {
+      setError("Enter a valid transaction cost.");
+      return;
+    }
+    if (isPersonTransfer && !person.trim()) {
+      setError("Enter the other person's name.");
+      return;
+    }
+    onSave({
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      amount: numericAmount,
+      cost: numericCost,
+      type,
+      category,
+      date,
+      note: note.trim(),
+      isPersonTransfer: type !== "Investment" && isPersonTransfer,
+      person: isPersonTransfer && type !== "Investment" ? person.trim() : "",
+    });
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div className="modal-heading"><div><span className="eyebrow">KEEP YOUR LEDGER FRESH</span><h2 id="modal-title">Add a transaction</h2><p>A little detail now makes better insights later.</p></div><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button></div>
+        <form onSubmit={submit}>
+          <div className="type-tabs" role="tablist" aria-label="Transaction type">
+            {["Expense", "Income", "Investment"].map((item) => <button key={item} type="button" className={`type-tab ${item.toLowerCase()} ${type === item ? "selected" : ""}`} onClick={() => changeType(item)} role="tab" aria-selected={type === item}>{item}</button>)}
+          </div>
+          <label className="form-label">Name<input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder={type === "Expense" ? "e.g. Weekly groceries" : type === "Income" ? "e.g. Monthly salary" : "e.g. Index fund contribution"} /></label>
+          <div className="form-row form-row-three">
+            <label className="form-label">Amount <span className="field-currency">{currency}</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></div></label>
+            <label className="form-label">Transaction cost <span className="optional-label">Optional</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0" step="0.01" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" /></div></label>
+            <label className="form-label">Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+          </div>
+          <div className="form-label">
+            <span>Category</span>
+            <div className="category-select-row">
+              <select value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Category">{categories[type].map((item) => <option key={item}>{item}</option>)}</select>
+              <button type="button" className="add-category-button" onClick={() => { setShowNewCategory(!showNewCategory); setCategoryError(""); }}><Plus size={14} /> New category</button>
+            </div>
+            {showNewCategory && <div className="new-category-row"><input autoFocus value={newCategory} onChange={(event) => { setNewCategory(event.target.value); setCategoryError(""); }} onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), saveCategory())} placeholder={`New ${type.toLowerCase()} category`} aria-label="New category name" /><button type="button" className="primary-button" onClick={saveCategory}>Add</button></div>}
+            {categoryError && <div className="form-error category-error">{categoryError}</div>}
+          </div>
+          {type !== "Investment" && (
+            <div className="form-label transfer-fields">
+              <label className="person-transfer-toggle"><input type="checkbox" checked={isPersonTransfer} onChange={(event) => { setIsPersonTransfer(event.target.checked); setError(""); }} /><span>Person-to-person transfer</span></label>
+              {isPersonTransfer && <label className="person-field">Person<input value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /></label>}
+            </div>
+          )}
+          <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or merchant" /></label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer"><span><span className="private-dot" />Saved only on this device</span><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><Plus size={16} /> Save transaction</button></div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+export default App;
