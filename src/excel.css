@@ -473,3 +473,58 @@ body { font-size: 14px; }
   .demo-banner { font-size: 10.5px; }
   .demo-banner button { font-size: 9.5px; }
 }
+
+html[data-theme="dark"] {
+  --green: #1f6b3f;
+  --green-dark: #287c4b;
+}
+
+html[data-theme="dark"] .primary-button {
+  border-color: #1f6b3f;
+  color: #fff;
+  background: #1f6b3f;
+}
+html[data-theme="dark"] .primary-button:hover {
+  border-color: #287c4b;
+  background: #287c4b;
+}
+
+html[data-theme="dark"] .sheet-tab.active,
+html[data-theme="dark"] .text-button,
+html[data-theme="dark"] .view-categories,
+html[data-theme="dark"] .export-button,
+html[data-theme="dark"] .demo-banner button,
+html[data-theme="dark"] .insight-strip > button,
+html[data-theme="dark"] .empty-chart > button,
+html[data-theme="dark"] .observation-number,
+html[data-theme="dark"] .add-category-button,
+html[data-theme="dark"] .modal-heading .eyebrow {
+  color: #9be8b0;
+}
+
+html[data-theme="dark"] .sheet-tab.active::after { background: #9be8b0; }
+html[data-theme="dark"] .type-badge.income {
+  color: #a4e9b7;
+  background: #244b34;
+}
+html[data-theme="dark"] .amount-cell { color: #d3ddd5 !important; }
+html[data-theme="dark"] .amount-cell.income { color: #a4e9b7 !important; }
+html[data-theme="dark"] .amount-cell.investment { color: #c3b4f2 !important; }
+html[data-theme="dark"] .date-cell { color: #b6c2b9 !important; }
+html[data-theme="dark"] .category-legend-row,
+html[data-theme="dark"] .category-legend-row strong,
+html[data-theme="dark"] .category-chip,
+html[data-theme="dark"] .transaction-name-text small,
+html[data-theme="dark"] .chart-legend,
+html[data-theme="dark"] .insight-copy {
+  color: #b6c2b9;
+}
+html[data-theme="dark"] .insight-copy strong { color: #dce8df; }
+html[data-theme="dark"] input[type="date"] { color-scheme: dark; }
+html[data-theme="dark"] .summary-icon.green,
+html[data-theme="dark"] .insight-sparkle,
+html[data-theme="dark"] .highlight-icon,
+html[data-theme="dark"] .empty-chart-icon {
+  color: #a4e9b7;
+  background: #244b34;
+}
