@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowDownRight,
@@ -9,6 +9,8 @@ import {
   CalendarDays,
   CarFront,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ChevronDown,
   Coffee,
   Download,
@@ -19,6 +21,7 @@ import {
   MoreHorizontal,
   Moon,
   Pencil,
+  Play,
   Plus,
   Search,
   ShoppingBag,
@@ -29,6 +32,20 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { supabase, supabaseConfigured } from "./lib/supabase.js";
+import {
+  deleteBudget as deleteBudgetRecord,
+  deleteGoal as deleteGoalRecord,
+  deleteHolding as deleteHoldingRecord,
+  deleteTransaction as deleteTransactionRecord,
+  loadLedger,
+  saveBudget as saveBudgetRecord,
+  saveCategory as saveCategoryRecord,
+  saveCurrency,
+  saveGoal as saveGoalRecord,
+  saveHolding as saveHoldingRecord,
+  saveTransaction as saveTransactionRecord,
+} from "./lib/ledgerRepository.js";
 import {
   Area,
   AreaChart,
@@ -88,41 +105,57 @@ const categoryIcons = {
   Funds: BarChart3,
 };
 
-const sampleTransactions = [
-  { id: "demo-1", name: "Monthly salary", category: "Salary", type: "Income", amount: 4850, date: daysAgo(1), note: "Acme Studio" },
-  { id: "demo-2", name: "Groceries", category: "Food & drink", type: "Expense", amount: 86.4, date: daysAgo(1), note: "Whole Foods" },
-  { id: "demo-3", name: "Index fund", category: "Funds", type: "Investment", amount: 350, date: daysAgo(2), note: "Monthly contribution" },
-  { id: "demo-4", name: "Coffee & lunch", category: "Food & drink", type: "Expense", amount: 24.5, date: daysAgo(2), note: "Blue Bottle" },
-  { id: "demo-5", name: "Electric bill", category: "Housing", type: "Expense", amount: 92.15, date: daysAgo(3), note: "Utilities" },
-  { id: "demo-6", name: "Ride share", category: "Transport", type: "Expense", amount: 18.75, date: daysAgo(4), note: "Uber" },
-  { id: "demo-7", name: "Freelance project", category: "Freelance", type: "Income", amount: 720, date: daysAgo(5), note: "Brand identity" },
-  { id: "demo-8", name: "Running shoes", category: "Shopping", type: "Expense", amount: 118, date: daysAgo(6), note: "New Balance" },
-  { id: "demo-9", name: "Gym membership", category: "Health", type: "Expense", amount: 49, date: daysAgo(8), note: "Monthly" },
-  { id: "demo-10", name: "Dinner with friends", category: "Food & drink", type: "Expense", amount: 64.8, date: daysAgo(10), note: "Local Kitchen" },
-  { id: "demo-11", name: "Streaming services", category: "Entertainment", type: "Expense", amount: 22.99, date: daysAgo(12), note: "Monthly subscriptions" },
-  { id: "demo-12", name: "Rent", category: "Housing", type: "Expense", amount: 1450, date: daysAgo(14), note: "April rent" },
-  { id: "demo-13", name: "ETF purchase", category: "Stocks", type: "Investment", amount: 250, date: daysAgo(17), note: "Long-term portfolio" },
-  { id: "demo-14", name: "Train pass", category: "Transport", type: "Expense", amount: 78, date: daysAgo(19), note: "Monthly pass" },
-  { id: "demo-15", name: "Consulting work", category: "Freelance", type: "Income", amount: 480, date: daysAgo(23), note: "Strategy session" },
-  { id: "demo-16", name: "Groceries", category: "Food & drink", type: "Expense", amount: 93.2, date: daysAgo(27), note: "Market Street" },
-  { id: "demo-17", name: "Weekend getaway", category: "Entertainment", type: "Expense", amount: 165, date: daysAgo(34), note: "Accommodation" },
-  { id: "demo-18", name: "Monthly salary", category: "Salary", type: "Income", amount: 4850, date: daysAgo(35), note: "Acme Studio" },
-  { id: "demo-19", name: "Rent", category: "Housing", type: "Expense", amount: 1450, date: daysAgo(44), note: "Last month's rent" },
-  { id: "demo-20", name: "Index fund", category: "Funds", type: "Investment", amount: 350, date: daysAgo(47), note: "Monthly contribution" },
-  { id: "demo-21", name: "Freelance project", category: "Freelance", type: "Income", amount: 560, date: daysAgo(52), note: "Website refresh" },
-];
-
-function daysAgo(days) {
-  const date = new Date();
-  date.setDate(date.getDate() - days);
-  return toDateInput(date);
-}
-
 function toDateInput(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function getPreviousMonthPeriod(date = new Date()) {
+  const start = new Date(date.getFullYear(), date.getMonth() - 1, 1);
+  const key = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
+  return {
+    key,
+    label: start.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
+  };
+}
+
+function isMonthlyWrapReplayAvailable(date = new Date()) {
+  return date.getDate() >= 10 && date.getDate() <= 13;
+}
+
+function summarizeMonth(transactions, periodKey) {
+  const monthTransactions = transactions.filter((transaction) =>
+    typeof transaction.date === "string" && transaction.date.startsWith(periodKey),
+  );
+  const totals = monthTransactions.reduce((summary, transaction) => {
+    if (transaction.type === "Income") summary.income += transaction.amount;
+    if (transaction.type === "Expense") summary.spending += transaction.amount;
+    if (transaction.type === "Investment") summary.investments += transaction.amount;
+    return summary;
+  }, { income: 0, spending: 0, investments: 0 });
+  const spendingByCategory = monthTransactions
+    .filter((transaction) => transaction.type === "Expense")
+    .reduce((groups, transaction) => {
+      groups[transaction.category] = (groups[transaction.category] ?? 0) + transaction.amount;
+      return groups;
+    }, {});
+  const topCategories = Object.entries(spendingByCategory)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([name, amount]) => ({ name, amount }));
+  const biggestExpense = monthTransactions
+    .filter((transaction) => transaction.type === "Expense")
+    .reduce((biggest, transaction) => !biggest || transaction.amount > biggest.amount ? transaction : biggest, null);
+
+  return {
+    ...totals,
+    net: totals.income - totals.spending - totals.investments,
+    topCategory: topCategories[0] ?? null,
+    topCategories,
+    biggestExpense,
+  };
 }
 
 function readStoredData(key, fallback) {
@@ -169,88 +202,22 @@ function getRangeStart(range) {
   return toDateInput(date);
 }
 
-function getInitialTransactions() {
-  return readStoredData("ledgerly-transactions", null) ?? sampleTransactions;
-}
-
-function getInitialCustomCategories() {
-  const stored = readStoredData("ledgerly-custom-categories", {});
-  return Object.fromEntries(
-    Object.keys(CATEGORIES).map((type) => [
-      type,
-      Array.isArray(stored[type])
-        ? stored[type]
-          .filter((category) => typeof category === "string")
-          .map((category) => category.trim())
-          .filter((category) => category && !CATEGORIES[type].some((base) => base.toLowerCase() === category.toLowerCase()))
-        : [],
-    ]),
-  );
-}
-
-function getInitialBudgets() {
-  const stored = readStoredData("ledgerly-budgets", []);
-  if (!Array.isArray(stored)) return [];
-
-  const categories = new Set();
-  return stored.filter((budget) => {
-    if (
-      !budget
-      || typeof budget.id !== "string"
-      || typeof budget.category !== "string"
-      || !Number.isFinite(budget.limit)
-      || budget.limit <= 0
-      || categories.has(budget.category)
-    ) return false;
-    categories.add(budget.category);
-    return true;
-  });
-}
-
-function getInitialGoals() {
-  const stored = readStoredData("ledgerly-goals", []);
-  if (!Array.isArray(stored)) return [];
-
-  return stored
-    .filter((goal) => goal && typeof goal.id === "string" && typeof goal.name === "string" && Number.isFinite(goal.target) && goal.target > 0)
-    .map((goal) => ({
-      ...goal,
-      transactionIds: Array.isArray(goal.transactionIds) ? goal.transactionIds.filter((id) => typeof id === "string") : [],
-    }));
-}
-
-function getInitialHoldings() {
-  const stored = readStoredData("ledgerly-holdings", []);
-  if (!Array.isArray(stored)) return [];
-
-  return stored.filter((holding) =>
-    holding
-    && typeof holding.id === "string"
-    && typeof holding.name === "string"
-    && typeof holding.category === "string"
-    && Number.isFinite(holding.units)
-    && holding.units > 0
-    && Number.isFinite(holding.costBasis)
-    && holding.costBasis > 0
-    && Number.isFinite(holding.currentValue)
-    && holding.currentValue >= 0,
-  );
-}
-
 function App() {
-  const [transactions, setTransactions] = useState(getInitialTransactions);
-  const [customCategories, setCustomCategories] = useState(getInitialCustomCategories);
-  const [budgets, setBudgets] = useState(getInitialBudgets);
-  const [goals, setGoals] = useState(getInitialGoals);
-  const [holdings, setHoldings] = useState(getInitialHoldings);
-  const [currency, setCurrency] = useState(() => readStoredData("ledgerly-currency", "KES"));
+  const [transactions, setTransactions] = useState([]);
+  const [customCategories, setCustomCategories] = useState({ Expense: [], Income: [], Investment: [] });
+  const [budgets, setBudgets] = useState([]);
+  const [goals, setGoals] = useState([]);
+  const [holdings, setHoldings] = useState([]);
+  const [currency, setCurrency] = useState("KES");
+  const [session, setSession] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState("");
+  const [ledgerRetry, setLedgerRetry] = useState(0);
+  const [authError, setAuthError] = useState("");
   const [theme, setTheme] = useState(() => {
-    const stored = readStoredData("ledgerly-theme", null);
-    return stored === "light" || stored === "dark"
-      ? stored
-      : window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light";
+    const stored = readStoredData("ledgerly-theme-preference", null);
+    return stored === "dark" ? "dark" : "light";
   });
   const [activePage, setActivePage] = useState("Overview");
   const [range, setRange] = useState("30 days");
@@ -263,13 +230,107 @@ function App() {
   const [holdingModal, setHoldingModal] = useState(null);
   const [toast, setToast] = useState("");
   const [installPrompt, setInstallPrompt] = useState(null);
+  const [monthlyWrapReplayAvailable, setMonthlyWrapReplayAvailable] = useState(isMonthlyWrapReplayAvailable);
+  const [monthlyWrapOpen, setMonthlyWrapOpen] = useState(() => {
+    const now = new Date();
+    const period = getPreviousMonthPeriod(now);
+    return isMonthlyWrapReplayAvailable(now)
+      && readStoredData("ledgerly-monthly-wrap-dismissed", null) !== period.key;
+  });
+  const userId = session?.user?.id;
+
+  useEffect(() => {
+    if (!supabaseConfigured || !supabase) {
+      setAuthReady(true);
+      return undefined;
+    }
+
+    let active = true;
+    supabase.auth.getSession()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) setAuthError(error.message);
+        setSession(data.session);
+        setAuthReady(true);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setAuthError(error.message || "Unable to check your sign-in status.");
+        setAuthReady(true);
+      });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setAuthError("");
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!userId) {
+      setTransactions([]);
+      setCustomCategories({ Expense: [], Income: [], Investment: [] });
+      setBudgets([]);
+      setGoals([]);
+      setHoldings([]);
+      setCurrency("KES");
+      setLedgerLoading(false);
+      return () => { active = false; };
+    }
+
+    setLedgerLoading(true);
+    setLedgerError("");
+    setTransactions([]);
+    setCustomCategories({ Expense: [], Income: [], Investment: [] });
+    setBudgets([]);
+    setGoals([]);
+    setHoldings([]);
+    loadLedger(userId)
+      .then((ledger) => {
+        if (!active) return;
+        setTransactions(ledger.transactions);
+        setCustomCategories(ledger.customCategories);
+        setBudgets(ledger.budgets);
+        setGoals(ledger.goals);
+        setHoldings(ledger.holdings);
+        setCurrency(ledger.currency);
+      })
+      .catch((error) => {
+        if (active) setLedgerError(error.message || "Unable to load your ledger.");
+      })
+      .finally(() => {
+        if (active) setLedgerLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [userId, ledgerRetry]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
-    localStorage.setItem("ledgerly-theme", JSON.stringify(theme));
+    localStorage.setItem("ledgerly-theme-preference", JSON.stringify(theme));
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#121713" : "#217346");
   }, [theme]);
+
+  useEffect(() => {
+    function checkMonthlyWrapAvailability() {
+      const now = new Date();
+      const period = getPreviousMonthPeriod(now);
+      const isAvailable = isMonthlyWrapReplayAvailable(now);
+      setMonthlyWrapReplayAvailable(isAvailable);
+      if (isAvailable && readStoredData("ledgerly-monthly-wrap-dismissed", null) !== period.key) {
+        setMonthlyWrapOpen(true);
+      }
+    }
+
+    const interval = window.setInterval(checkMonthlyWrapAvailability, 60_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     function handleBeforeInstallPrompt(event) {
@@ -303,19 +364,31 @@ function App() {
     ),
   );
 
-  const isDemo = transactions.some((transaction) => transaction.id.startsWith("demo-"));
+  const monthlyWrapPeriod = getPreviousMonthPeriod();
+  const monthlyWrapSummary = useMemo(
+    () => summarizeMonth(transactions, monthlyWrapPeriod.key),
+    [transactions, monthlyWrapPeriod.key],
+  );
 
-  function updateTransactions(nextTransactions) {
-    setTransactions(nextTransactions);
-    localStorage.setItem("ledgerly-transactions", JSON.stringify(nextTransactions));
+  function showToast(message) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 4000);
   }
 
-  function updateCurrency(nextCurrency) {
-    setCurrency(nextCurrency);
-    localStorage.setItem("ledgerly-currency", JSON.stringify(nextCurrency));
+  function showOperationError(action, error) {
+    showToast(`${action}: ${error.message || String(error)}`);
   }
 
-  function addCategory(type, value) {
+  async function updateCurrency(nextCurrency) {
+    try {
+      await saveCurrency(userId, nextCurrency);
+      setCurrency(nextCurrency);
+    } catch (error) {
+      showOperationError("Could not save currency", error);
+    }
+  }
+
+  async function addCategory(type, value) {
     const name = value.trim();
     const existing = categoryOptions[type] ?? [];
     if (!name) return { error: "Enter a category name." };
@@ -323,10 +396,13 @@ function App() {
       return { error: "That category already exists." };
     }
 
-    const nextCategories = { ...customCategories, [type]: [...customCategories[type], name] };
-    setCustomCategories(nextCategories);
-    localStorage.setItem("ledgerly-custom-categories", JSON.stringify(nextCategories));
-    return { category: name };
+    try {
+      await saveCategoryRecord(userId, type, name);
+      setCustomCategories((current) => ({ ...current, [type]: [...current[type], name] }));
+      return { category: name };
+    } catch (error) {
+      return { error: `Could not save category: ${error.message || String(error)}` };
+    }
   }
 
   const filteredTransactions = useMemo(() => {
@@ -427,90 +503,106 @@ function App() {
     ? ((currentMonth.expenses - previousMonth.expenses) / previousMonth.expenses) * 100
     : null;
 
-  function handleAddTransaction(transaction) {
-    updateTransactions([transaction, ...transactions]);
-    setModalOpen(false);
-    setToast("Transaction added");
-    window.setTimeout(() => setToast(""), 2600);
+  async function handleAddTransaction(transaction) {
+    try {
+      await saveTransactionRecord(userId, transaction);
+      setTransactions((current) => [transaction, ...current]);
+      setModalOpen(false);
+      showToast("Transaction added");
+    } catch (error) {
+      showOperationError("Could not save transaction", error);
+    }
   }
 
-  function handleDeleteTransaction(id) {
-    updateTransactions(transactions.filter((transaction) => transaction.id !== id));
+  async function handleDeleteTransaction(id) {
+    try {
+      await deleteTransactionRecord(userId, id);
+      setTransactions((current) => current.filter((transaction) => transaction.id !== id));
+    } catch (error) {
+      showOperationError("Could not delete transaction", error);
+    }
   }
 
-  function handleSaveBudget(budget) {
+  async function handleSaveBudget(budget) {
     const existingIndex = budgets.findIndex((item) => item.id === budget.id);
     const nextBudgets = existingIndex === -1
       ? [...budgets, budget]
       : budgets.map((item) => item.id === budget.id ? budget : item);
-    setBudgets(nextBudgets);
-    localStorage.setItem("ledgerly-budgets", JSON.stringify(nextBudgets));
-    setBudgetModal(null);
-    setToast("Budget saved");
-    window.setTimeout(() => setToast(""), 2600);
+    try {
+      await saveBudgetRecord(userId, budget);
+      setBudgets(nextBudgets);
+      setBudgetModal(null);
+      showToast("Budget saved");
+    } catch (error) {
+      showOperationError("Could not save budget", error);
+    }
   }
 
-  function handleDeleteBudget(id) {
-    const nextBudgets = budgets.filter((budget) => budget.id !== id);
-    setBudgets(nextBudgets);
-    localStorage.setItem("ledgerly-budgets", JSON.stringify(nextBudgets));
+  async function handleDeleteBudget(id) {
+    try {
+      await deleteBudgetRecord(userId, id);
+      setBudgets((current) => current.filter((budget) => budget.id !== id));
+    } catch (error) {
+      showOperationError("Could not delete budget", error);
+    }
   }
 
-  function handleSaveGoal(goal) {
+  async function handleSaveGoal(goal) {
     const existingIndex = goals.findIndex((item) => item.id === goal.id);
     const nextGoals = existingIndex === -1
       ? [...goals, goal]
       : goals.map((item) => item.id === goal.id ? goal : item);
     const selectedTransactions = new Set(goal.transactionIds);
-    const nextTransactions = transactions.map((transaction) =>
-      transaction.goalId === goal.id && !selectedTransactions.has(transaction.id)
-        ? { ...transaction, goalId: "" }
-        : transaction,
-    );
-    if (nextTransactions.some((transaction, index) => transaction !== transactions[index])) {
-      updateTransactions(nextTransactions);
+    const nextTransactions = transactions.map((transaction) => {
+      if (selectedTransactions.has(transaction.id)) return { ...transaction, goalId: goal.id };
+      if (transaction.goalId === goal.id) return { ...transaction, goalId: "" };
+      return transaction;
+    });
+    try {
+      await saveGoalRecord(goal);
+      setTransactions(nextTransactions);
+      setGoals(nextGoals);
+      setGoalModal(null);
+      showToast("Goal saved");
+    } catch (error) {
+      showOperationError("Could not save goal", error);
     }
-    setGoals(nextGoals);
-    localStorage.setItem("ledgerly-goals", JSON.stringify(nextGoals));
-    setGoalModal(null);
-    setToast("Goal saved");
-    window.setTimeout(() => setToast(""), 2600);
   }
 
-  function handleDeleteGoal(id) {
-    const nextGoals = goals.filter((goal) => goal.id !== id);
-    const nextTransactions = transactions.map((transaction) =>
-      transaction.goalId === id ? { ...transaction, goalId: "" } : transaction,
-    );
-    if (nextTransactions.some((transaction, index) => transaction !== transactions[index])) {
-      updateTransactions(nextTransactions);
+  async function handleDeleteGoal(id) {
+    try {
+      await deleteGoalRecord(userId, id);
+      setGoals((current) => current.filter((goal) => goal.id !== id));
+      setTransactions((current) => current.map((transaction) =>
+        transaction.goalId === id ? { ...transaction, goalId: "" } : transaction,
+      ));
+    } catch (error) {
+      showOperationError("Could not delete goal", error);
     }
-    setGoals(nextGoals);
-    localStorage.setItem("ledgerly-goals", JSON.stringify(nextGoals));
   }
 
-  function handleSaveHolding(holding) {
+  async function handleSaveHolding(holding) {
     const existingIndex = holdings.findIndex((item) => item.id === holding.id);
     const nextHoldings = existingIndex === -1
       ? [...holdings, holding]
       : holdings.map((item) => item.id === holding.id ? holding : item);
-    setHoldings(nextHoldings);
-    localStorage.setItem("ledgerly-holdings", JSON.stringify(nextHoldings));
-    setHoldingModal(null);
-    setToast("Investment saved");
-    window.setTimeout(() => setToast(""), 2600);
+    try {
+      await saveHoldingRecord(userId, holding);
+      setHoldings(nextHoldings);
+      setHoldingModal(null);
+      showToast("Investment saved");
+    } catch (error) {
+      showOperationError("Could not save investment", error);
+    }
   }
 
-  function handleDeleteHolding(id) {
-    const nextHoldings = holdings.filter((holding) => holding.id !== id);
-    setHoldings(nextHoldings);
-    localStorage.setItem("ledgerly-holdings", JSON.stringify(nextHoldings));
-  }
-
-  function clearDemoTransactions() {
-    updateTransactions([]);
-    setToast("Sample transactions cleared");
-    window.setTimeout(() => setToast(""), 2600);
+  async function handleDeleteHolding(id) {
+    try {
+      await deleteHoldingRecord(userId, id);
+      setHoldings((current) => current.filter((holding) => holding.id !== id));
+    } catch (error) {
+      showOperationError("Could not delete investment", error);
+    }
   }
 
   function exportTransactions() {
@@ -541,6 +633,46 @@ function App() {
 
   function navigate(page) {
     setActivePage(page);
+  }
+
+  function dismissMonthlyWrap() {
+    localStorage.setItem("ledgerly-monthly-wrap-dismissed", JSON.stringify(monthlyWrapPeriod.key));
+    setMonthlyWrapOpen(false);
+  }
+
+  function replayMonthlyWrap() {
+    if (monthlyWrapReplayAvailable) setMonthlyWrapOpen(true);
+  }
+
+  async function handleSignOut() {
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) showOperationError("Could not sign out", error);
+    } catch (error) {
+      showOperationError("Could not sign out", error);
+    }
+  }
+
+  if (!authReady) {
+    return <AppNotice title="Connecting to Ledgerly" message="Checking your secure sign-in session…" />;
+  }
+  if (!supabaseConfigured || !supabase) {
+    return <AuthScreen configured={false} />;
+  }
+  if (!session) {
+    return <AuthScreen initialError={authError} />;
+  }
+  if (ledgerLoading) {
+    return <AppNotice title="Loading your ledger" message="Fetching your data from Supabase…" />;
+  }
+  if (ledgerError) {
+    return (
+      <AppNotice
+        title="Could not load your ledger"
+        message={ledgerError}
+        action={<button className="primary-button" onClick={() => setLedgerRetry((current) => current + 1)}>Try again</button>}
+      />
+    );
   }
 
   return (
@@ -578,16 +710,28 @@ function App() {
               {CURRENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.code}</option>)}
             </select>
           </label>
+          <span className="account-email">{session.user.email}</span>
+          <button className="secondary-button" onClick={handleSignOut}>Sign out</button>
           <button className="primary-button" onClick={() => setModalOpen(true)}><Plus size={16} /> Add transaction</button>
         </div>
       </header>
 
       <main className="main-content">
         <div className="page-content">
-          {isDemo && (
-            <div className="demo-banner">
-              <span><Sparkles size={15} /> Previewing with sample data — your entries stay private on this device.</span>
-              <button onClick={clearDemoTransactions}>Clear sample data <X size={13} /></button>
+          {monthlyWrapReplayAvailable && !monthlyWrapOpen && (
+            <div className="monthly-wrap-replay-banner">
+              <span>Your monthly Wrapped is ready to replay until the 13th.</span>
+              <button type="button" className="primary-button" onClick={replayMonthlyWrap}>
+                <Sparkles size={15} /> Replay Wrapped
+              </button>
+            </div>
+          )}
+          {import.meta.env.DEV && !monthlyWrapReplayAvailable && !monthlyWrapOpen && (
+            <div className="monthly-wrap-replay-banner">
+              <span>Preview last month’s Wrapped.</span>
+              <button type="button" className="primary-button" onClick={() => setMonthlyWrapOpen(true)}>
+                <Play size={15} fill="currentColor" /> Play Wrapped
+              </button>
             </div>
           )}
 
@@ -673,11 +817,165 @@ function App() {
         </div>
       </main>
 
-      {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} categories={categoryOptions} goals={goals} currency={currency} />}
+      {modalOpen && <TransactionModal onClose={() => setModalOpen(false)} onSave={handleAddTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} />}
+      {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
       {toast && <div className="toast"><span className="toast-check"><Check size={14} /></span>{toast}</div>}
+    </div>
+  );
+}
+
+function MonthlyWrapModal({ period, summary, currency, onClose }) {
+  const topCategory = summary.topCategory;
+  const biggestExpense = summary.biggestExpense;
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [direction, setDirection] = useState("forward");
+  const touchStartX = useRef(null);
+  const topCategoryIcon = topCategory ? categoryIcons[topCategory.name] ?? BarChart3 : BarChart3;
+  const biggestExpenseIcon = biggestExpense ? categoryIcons[biggestExpense.category] ?? Wallet : Wallet;
+  const slides = [
+    {
+      label: "Net cash flow",
+      value: `${summary.net >= 0 ? "+" : "−"}${formatCurrency(Math.abs(summary.net), currency)}`,
+      detail: "Income after spending and investment contributions.",
+      Icon: Wallet,
+      tone: summary.net >= 0 ? "positive" : "negative",
+    },
+    {
+      label: "Income",
+      value: formatCurrency(summary.income, currency),
+      detail: "The money that came in.",
+      Icon: ArrowDownLeft,
+      tone: "income",
+    },
+    {
+      label: "Spending",
+      value: formatCurrency(summary.spending, currency),
+      detail: "Your total recorded expenses.",
+      Icon: ArrowUpRight,
+      tone: "spending",
+    },
+    {
+      label: "Invested",
+      value: formatCurrency(summary.investments, currency),
+      detail: "Contributions you made toward investments.",
+      Icon: BarChart3,
+      tone: "invested",
+    },
+    {
+      label: "Top spending category",
+      value: topCategory?.name ?? "No spending yet",
+      detail: topCategory ? `${formatCurrency(topCategory.amount, currency)} spent here.` : "No expenses were recorded this month.",
+      Icon: topCategoryIcon,
+      tone: "category",
+    },
+    {
+      label: "Biggest expense",
+      value: biggestExpense?.name ?? "No expenses yet",
+      detail: biggestExpense ? formatCurrency(biggestExpense.amount, currency) : "No expenses were recorded this month.",
+      Icon: biggestExpenseIcon,
+      tone: "expense",
+    },
+    {
+      label: "Top 5 by category",
+      categories: summary.topCategories,
+      Icon: BarChart3,
+      tone: "categories",
+    },
+  ];
+  const activeSlide = slides[activeIndex];
+
+  function showCard(nextIndex) {
+    if (nextIndex < 0 || nextIndex >= slides.length || nextIndex === activeIndex) return;
+    setDirection(nextIndex > activeIndex ? "forward" : "backward");
+    setActiveIndex(nextIndex);
+  }
+
+  function handleTouchEnd(event) {
+    if (touchStartX.current === null) return;
+    const distance = event.changedTouches[0].clientX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(distance) > 45) showCard(activeIndex + (distance < 0 ? 1 : -1));
+  }
+
+  return (
+    <div className="modal-backdrop monthly-wrap-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="monthly-wrap-modal" role="dialog" aria-modal="true" aria-labelledby="monthly-wrap-title">
+        <button className="monthly-wrap-close" onClick={onClose} aria-label="Close monthly wrap"><X size={18} /></button>
+        <div className="monthly-wrap-hero">
+          <span className="monthly-wrap-eyebrow">
+            <img className="monthly-wrap-brand-icon" src="/icon.svg" alt="" />
+            <Sparkles size={14} /> LEDGERLY MONEY WRAPPED
+          </span>
+          <h2 id="monthly-wrap-title">{period.label}, wrapped.</h2>
+          <p>Your month in money, with all the highlights.</p>
+        </div>
+        <div className="monthly-wrap-content">
+          <article
+            className={`monthly-wrap-slide ${direction} ${activeSlide.tone}`}
+            key={activeSlide.label}
+            aria-live="polite"
+            onTouchStart={(event) => { touchStartX.current = event.changedTouches[0].clientX; }}
+            onTouchEnd={handleTouchEnd}
+          >
+            <span className="monthly-wrap-slide-icon"><activeSlide.Icon size={23} /></span>
+            <span className="monthly-wrap-slide-label">{activeSlide.label}</span>
+            {activeSlide.categories ? (
+              activeSlide.categories.length > 0 ? (
+                <ol className="monthly-wrap-category-list" aria-label="Top spending categories">
+                  {activeSlide.categories.map((category, index) => (
+                    <li className="monthly-wrap-category-row" key={category.name}>
+                      <span className="monthly-wrap-category-rank">{index + 1}</span>
+                      <div className="monthly-wrap-category-details">
+                        <div className="monthly-wrap-category-heading">
+                          <span>{category.name}</span>
+                          <strong>{formatCurrency(category.amount, currency)}</strong>
+                        </div>
+                        <div className="monthly-wrap-category-track">
+                          <span style={{ width: `${activeSlide.categories[0].amount > 0 ? (category.amount / activeSlide.categories[0].amount) * 100 : 0}%` }} />
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="monthly-wrap-category-empty">No expenses were recorded this month.</p>
+              )
+            ) : (
+              <>
+                <strong className="monthly-wrap-slide-value">{activeSlide.value}</strong>
+                <p>{activeSlide.detail}</p>
+              </>
+            )}
+          </article>
+          <div className="monthly-wrap-progress" role="group" aria-label="Monthly wrap cards">
+            {slides.map((slide, index) => (
+              <button
+                key={slide.label}
+                className={index === activeIndex ? "active" : ""}
+                onClick={() => showCard(index)}
+                aria-label={`View ${slide.label} card`}
+                aria-current={index === activeIndex ? "step" : undefined}
+              />
+            ))}
+          </div>
+          <div className="monthly-wrap-controls">
+            <button className="secondary-button" onClick={() => showCard(activeIndex - 1)} disabled={activeIndex === 0}>
+              <ChevronLeft size={15} /> Previous
+            </button>
+            <span>{activeIndex + 1} / {slides.length}</span>
+            {activeIndex === slides.length - 1 ? (
+              <button className="primary-button" onClick={onClose}>Done</button>
+            ) : (
+              <button className="primary-button" onClick={() => showCard(activeIndex + 1)}>
+                Next <ChevronRight size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -971,7 +1269,7 @@ function BudgetModal({ budget, categories, currency, onClose, onSave }) {
           </label>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-footer">
-            <span><span className="private-dot" />Saved only on this device</span>
+            <span><span className="private-dot" />Saved to your account</span>
             <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
             <button type="submit" className="primary-button"><Check size={15} /> Save budget</button>
           </div>
@@ -1145,7 +1443,7 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
           </div>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-footer">
-            <span><span className="private-dot" />Saved only on this device</span>
+            <span><span className="private-dot" />Saved to your account</span>
             <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
             <button type="submit" className="primary-button"><Check size={15} /> Save goal</button>
           </div>
@@ -1220,7 +1518,7 @@ function HoldingModal({ holding, currency, categories, onClose, onSave }) {
           </label>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-footer">
-            <span><span className="private-dot" />Saved only on this device</span>
+            <span><span className="private-dot" />Saved to your account</span>
             <button type="button" className="secondary-button" onClick={onClose}>Cancel</button>
             <button type="submit" className="primary-button"><Check size={15} /> Save holding</button>
           </div>
@@ -1351,7 +1649,7 @@ function TransactionTable({ transactions, currency, onDelete, compact = false })
   );
 }
 
-function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, currency }) {
+function TransactionModal({ onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
   const [type, setType] = useState("Expense");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -1366,6 +1664,7 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, c
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [categoryError, setCategoryError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
   function changeType(nextType) {
     setType(nextType);
@@ -1376,8 +1675,8 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, c
     setCategoryError("");
   }
 
-  function saveCategory() {
-    const result = onAddCategory(type, newCategory);
+  async function saveCategory() {
+    const result = await onAddCategory(type, newCategory);
     if (result.error) {
       setCategoryError(result.error);
       return;
@@ -1388,8 +1687,9 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, c
     setCategoryError("");
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (isSaving) return;
     const numericAmount = Number(amount);
     const numericCost = cost.trim() === "" ? 0 : Number(cost);
     if (!name.trim()) {
@@ -1408,19 +1708,24 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, c
       setError("Enter the other person's name.");
       return;
     }
-    onSave({
-      id: crypto.randomUUID(),
-      name: name.trim(),
-      amount: numericAmount,
-      cost: numericCost,
-      type,
-      category,
-      date,
-      note: note.trim(),
-      isPersonTransfer: type !== "Investment" && isPersonTransfer,
-      person: isPersonTransfer && type !== "Investment" ? person.trim() : "",
-      goalId: type !== "Expense" ? goalId : "",
-    });
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: crypto.randomUUID(),
+        name: name.trim(),
+        amount: numericAmount,
+        cost: numericCost,
+        type,
+        category,
+        date,
+        note: note.trim(),
+        isPersonTransfer: type !== "Investment" && isPersonTransfer,
+        person: isPersonTransfer && type !== "Investment" ? person.trim() : "",
+        goalId: type !== "Expense" ? goalId : "",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -1452,20 +1757,114 @@ function TransactionModal({ onClose, onSave, onAddCategory, categories, goals, c
               {isPersonTransfer && <label className="person-field">Person<input value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /></label>}
             </div>
           )}
-          {type !== "Expense" && goals.length > 0 && (
-            <label className="form-label">Count as a contribution to
-              <select value={goalId} onChange={(event) => setGoalId(event.target.value)}>
-                <option value="">No goal</option>
-                {goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
-              </select>
-            </label>
+          {type !== "Expense" && (
+            <div className="form-label">
+              <span>Count as a contribution to</span>
+              {goals.length ? (
+                <select value={goalId} onChange={(event) => setGoalId(event.target.value)}>
+                  <option value="">No goal</option>
+                  {goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                </select>
+              ) : (
+                <div className="goal-link-prompt">
+                  <span>No goals yet</span>
+                  <button type="button" className="add-category-button" onClick={onCreateGoal}>Create a goal</button>
+                </div>
+              )}
+            </div>
           )}
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or merchant" /></label>
           {error && <div className="form-error">{error}</div>}
-          <div className="modal-footer"><span><span className="private-dot" />Saved only on this device</span><button type="button" className="secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="primary-button"><Plus size={16} /> Save transaction</button></div>
+          <div className="modal-footer"><span><span className="private-dot" />Saved to your account</span><button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : <><Plus size={16} /> Save transaction</>}</button></div>
         </form>
       </section>
     </div>
+  );
+}
+
+function AppNotice({ title, message, action }) {
+  return (
+    <main className="auth-page">
+      <section className="auth-card" aria-live="polite">
+        <img src="/icon.svg" alt="" className="auth-logo" />
+        <h1>{title}</h1>
+        <p>{message}</p>
+        {action && <div className="auth-actions">{action}</div>}
+      </section>
+    </main>
+  );
+}
+
+function AuthScreen({ configured = true, initialError = "" }) {
+  const [mode, setMode] = useState("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(initialError);
+  const [notice, setNotice] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (!supabase) throw new Error("Supabase is not configured.");
+      const result = mode === "signup"
+        ? await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: window.location.origin },
+        })
+        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (result.error) throw result.error;
+      if (mode === "signup" && !result.data.session) {
+        setNotice("Check your email to confirm your account, then sign in.");
+      } else if (mode === "signup") {
+        setNotice("Account created. Loading your ledger…");
+      }
+    } catch (submitError) {
+      setError(submitError.message || "Authentication failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <img src="/icon.svg" alt="" className="auth-logo" />
+        <span className="eyebrow">LEDGERLY</span>
+        {!configured ? (
+          <>
+            <h1>Connect Supabase</h1>
+            <p>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>, or the public <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> / <code>SUPABASE_PUBLISHABLE_KEY</code>, in your environment.</p>
+            <p className="auth-note">Run the SQL in <code>supabase/schema.sql</code> in your Supabase project first. Existing browser data will not be imported.</p>
+          </>
+        ) : (
+          <>
+            <h1>{mode === "signup" ? "Create your account" : "Sign in to Ledgerly"}</h1>
+            <p>Your financial data is private to your account and securely stored in Supabase.</p>
+            <form className="auth-form" onSubmit={submit}>
+              <label className="form-label">Email
+                <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              </label>
+              <label className="form-label">Password
+                <input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
+              </label>
+              {error && <p className="auth-error" role="alert">{error}</p>}
+              {notice && <p className="auth-notice" role="status">{notice}</p>}
+              <button className="primary-button auth-submit" type="submit" disabled={busy}>
+                {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
+              </button>
+            </form>
+            <button type="button" className="auth-mode-toggle" onClick={() => { setMode((current) => current === "signin" ? "signup" : "signin"); setError(""); setNotice(""); }}>
+              {mode === "signup" ? "Already have an account? Sign in" : "New to Ledgerly? Create an account"}
+            </button>
+          </>
+        )}
+      </section>
+    </main>
   );
 }
 
