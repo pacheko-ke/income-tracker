@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   AlertTriangle,
   BarChart3,
+  Bell,
   BriefcaseBusiness,
   CalendarDays,
   CarFront,
@@ -34,6 +35,7 @@ import {
 } from "lucide-react";
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
+import { getNextUnpaidInstallment } from "./lib/financeReminders.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
   deleteBudget as deleteBudgetRecord,
@@ -260,6 +262,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerLoadedUserId, setLedgerLoadedUserId] = useState(null);
   const [ledgerError, setLedgerError] = useState("");
   const [ledgerRetry, setLedgerRetry] = useState(0);
   const [authError, setAuthError] = useState("");
@@ -275,6 +278,7 @@ function App() {
   const [categoryFilter, setCategoryFilter] = useState("All categories");
   const [modalOpen, setModalOpen] = useState(false);
   const [transactionToEdit, setTransactionToEdit] = useState(null);
+  const [transactionInitialValues, setTransactionInitialValues] = useState({});
   const [budgetModal, setBudgetModal] = useState(null);
   const [goalModal, setGoalModal] = useState(null);
   const [holdingModal, setHoldingModal] = useState(null);
@@ -282,6 +286,8 @@ function App() {
   const [debtPaymentModal, setDebtPaymentModal] = useState(null);
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState("success");
+  const [dismissedReminderIds, setDismissedReminderIds] = useState([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [monthlyWrapReplayAvailable, setMonthlyWrapReplayAvailable] = useState(isMonthlyWrapReplayAvailable);
   const [monthlyWrapOpen, setMonthlyWrapOpen] = useState(() => {
@@ -290,7 +296,10 @@ function App() {
     return isMonthlyWrapReplayAvailable(now)
       && readStoredData("ledgerly-monthly-wrap-dismissed", null) !== period.key;
   });
+  const [reminderMonthKey, setReminderMonthKey] = useState(() => toDateInput(new Date()).slice(0, 7));
   const userId = session?.user?.id;
+  const dismissedRemindersKey = userId ? `ledgerly-reminders-dismissed:${userId}:${reminderMonthKey}` : "";
+  const reminderPromptKey = userId ? `ledgerly-reminders-opened:${userId}:${reminderMonthKey}` : "";
 
   useEffect(() => {
     if (!supabaseConfigured || !supabase) {
@@ -333,13 +342,17 @@ function App() {
       setHoldings([]);
       setDebts([]);
       setCurrency("KES");
+      setLedgerLoadedUserId(null);
       setActivePage("Overview");
       setTourStep(null);
+      setDismissedReminderIds([]);
+      setNotificationsOpen(false);
       setLedgerLoading(false);
       return () => { active = false; };
     }
 
     setLedgerLoading(true);
+    setLedgerLoadedUserId(null);
     setLedgerError("");
     setTransactions([]);
     setCustomCategories({ Expense: [], Income: [], Investment: [] });
@@ -357,6 +370,7 @@ function App() {
         setHoldings(ledger.holdings);
         setDebts(ledger.debts);
         setCurrency(ledger.currency);
+        setLedgerLoadedUserId(userId);
         const tourStorageKey = `ledgerly-app-tour:${userId}`;
         if (readStoredData(tourStorageKey, null) === "completed") {
           setTourStep(null);
@@ -376,6 +390,12 @@ function App() {
   }, [userId, ledgerRetry]);
 
   useEffect(() => {
+    if (!userId) return;
+    const savedDismissedReminderIds = readStoredData(dismissedRemindersKey, []);
+    setDismissedReminderIds(Array.isArray(savedDismissedReminderIds) ? savedDismissedReminderIds : []);
+  }, [userId, dismissedRemindersKey]);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     localStorage.setItem("ledgerly-theme-preference", JSON.stringify(theme));
@@ -387,6 +407,7 @@ function App() {
       const now = new Date();
       const period = getPreviousMonthPeriod(now);
       const isAvailable = isMonthlyWrapReplayAvailable(now);
+      setReminderMonthKey(toDateInput(now).slice(0, 7));
       setMonthlyWrapReplayAvailable(isAvailable);
       if (isAvailable && readStoredData("ledgerly-monthly-wrap-dismissed", null) !== period.key) {
         setMonthlyWrapOpen(true);
@@ -560,6 +581,72 @@ function App() {
     [goals, transactions],
   );
 
+  const financeReminders = useMemo(() => {
+    const reminders = [];
+    goalSummaries.forEach((goal) => {
+      const contributedThisMonth = transactions.some((transaction) =>
+        transaction.type === "Investment"
+        && transaction.date.startsWith(reminderMonthKey)
+        && (transaction.goalId === goal.id || (goal.transactionIds ?? []).includes(transaction.id)),
+      );
+      if (goal.current < goal.target && !contributedThisMonth) {
+        reminders.push({
+          id: `goal:${goal.id}`,
+          kind: "Goal",
+          title: `Contribute to ${goal.name}`,
+          description: `${formatCurrency(goal.current, currency)} of ${formatCurrency(goal.target, currency)} saved so far. Add this month's contribution.`,
+          actionLabel: "Contribute",
+          goalId: goal.id,
+        });
+      }
+    });
+
+    const hasInvestments = holdings.length > 0 || transactions.some((transaction) => transaction.type === "Investment");
+    const contributedThisMonth = transactions.some((transaction) =>
+      transaction.type === "Investment" && transaction.date.startsWith(reminderMonthKey),
+    );
+    if (hasInvestments && !contributedThisMonth) {
+      reminders.push({
+        id: "investment:portfolio",
+        kind: "Investment",
+        title: "Add an investment contribution",
+        description: "Record this month's contribution to keep your investment activity up to date.",
+        actionLabel: "Record contribution",
+      });
+    }
+
+    debts.forEach((debt) => {
+      const outstanding = getDebtOutstanding(debt);
+      if (outstanding <= 0) return;
+      const installment = getNextUnpaidInstallment(debt);
+      if (!installment || installment.date.slice(0, 7) > reminderMonthKey) return;
+      const borrowed = debt.direction === "Borrowed";
+      reminders.push({
+        id: `loan:${debt.id}`,
+        kind: "Loan",
+        title: `${borrowed ? "Loan payment" : "Repayment"} reminder: ${debt.name}`,
+        description: `${borrowed ? "Installment" : "Expected installment"} ${installment.installmentNumber} of ${formatCurrency(installment.paymentAmount, currency)} is due ${formatDate(installment.date)}.`,
+        actionLabel: borrowed ? "Record payment" : "Record repayment",
+        debt,
+        installment,
+      });
+    });
+
+    const dismissedIds = new Set(dismissedReminderIds);
+    return reminders.filter((reminder) => !dismissedIds.has(reminder.id));
+  }, [goalSummaries, transactions, reminderMonthKey, currency, holdings, debts, dismissedReminderIds]);
+
+  useEffect(() => {
+    if (!userId || ledgerLoadedUserId !== userId || ledgerLoading || tourStep !== null || !financeReminders.length) return;
+    if (readStoredData(reminderPromptKey, false) === true) return;
+    setNotificationsOpen(true);
+    try {
+      localStorage.setItem(reminderPromptKey, JSON.stringify(true));
+    } catch (error) {
+      showToast(`Could not save your reminder preference: ${error.message || String(error)}`, "warning");
+    }
+  }, [userId, ledgerLoadedUserId, ledgerLoading, tourStep, financeReminders.length, reminderPromptKey]);
+
   const portfolioSummary = useMemo(() => holdings.reduce((summary, holding) => ({
     costBasis: summary.costBasis + holding.costBasis,
     currentValue: summary.currentValue + holding.currentValue,
@@ -581,19 +668,47 @@ function App() {
     ? ((currentMonth.expenses - previousMonth.expenses) / previousMonth.expenses) * 100
     : null;
 
-  function openAddTransaction() {
+  function openAddTransaction(initialValues = {}) {
     setTransactionToEdit(null);
+    setTransactionInitialValues(CATEGORIES[initialValues.type] ? initialValues : {});
     setModalOpen(true);
   }
 
   function openEditTransaction(transaction) {
     setTransactionToEdit(transaction);
+    setTransactionInitialValues({});
     setModalOpen(true);
   }
 
   function closeTransactionModal() {
     setModalOpen(false);
     setTransactionToEdit(null);
+    setTransactionInitialValues({});
+  }
+
+  function dismissReminder(id) {
+    const nextDismissedIds = [...new Set([...dismissedReminderIds, id])];
+    try {
+      localStorage.setItem(dismissedRemindersKey, JSON.stringify(nextDismissedIds));
+    } catch (error) {
+      showToast(`Could not save your reminder preference: ${error.message || String(error)}`, "warning");
+    }
+    setDismissedReminderIds(nextDismissedIds);
+  }
+
+  function handleReminderAction(reminder) {
+    dismissReminder(reminder.id);
+    setNotificationsOpen(false);
+    if (reminder.kind === "Goal") {
+      setActivePage("Transactions");
+      openAddTransaction({ type: "Investment", goalId: reminder.goalId });
+    } else if (reminder.kind === "Investment") {
+      setActivePage("Transactions");
+      openAddTransaction({ type: "Investment" });
+    } else {
+      setActivePage("Debts");
+      setDebtPaymentModal({ debt: reminder.debt, installment: reminder.installment });
+    }
   }
 
   async function handleSaveTransaction(transaction) {
@@ -864,9 +979,6 @@ function App() {
   if (!session) {
     return <AuthScreen initialError={authError} />;
   }
-  if (ledgerLoading) {
-    return <AppNotice title="Loading your ledger" message="Fetching your data from Supabase…" loading />;
-  }
   if (ledgerError) {
     return (
       <AppNotice
@@ -875,6 +987,9 @@ function App() {
         action={<button className="primary-button" onClick={() => setLedgerRetry((current) => current + 1)}>Try again</button>}
       />
     );
+  }
+  if (ledgerLoading || ledgerLoadedUserId !== userId) {
+    return <AppNotice title="Loading your ledger" message="Fetching your data from Supabase…" loading />;
   }
 
   return (
@@ -897,6 +1012,30 @@ function App() {
               <Download size={15} /> Install app
             </button>
           )}
+          <div className="notification-control">
+            <button
+              type="button"
+              className="notification-button"
+              onClick={() => setNotificationsOpen((open) => !open)}
+              aria-label={financeReminders.length ? `Notifications: ${financeReminders.length} reminders` : "Notifications"}
+              aria-expanded={notificationsOpen}
+              aria-controls="finance-notification-panel"
+              title="Monthly reminders"
+            >
+              <Bell size={17} />
+              {financeReminders.length > 0 && (
+                <span className="notification-count">{financeReminders.length > 9 ? "9+" : financeReminders.length}</span>
+              )}
+            </button>
+            {notificationsOpen && (
+              <NotificationPanel
+                reminders={financeReminders}
+                onClose={() => setNotificationsOpen(false)}
+                onDismiss={dismissReminder}
+                onAction={handleReminderAction}
+              />
+            )}
+          </div>
           <button
             type="button"
             className="theme-toggle"
@@ -1019,7 +1158,7 @@ function App() {
         </div>
       </main>
 
-      {modalOpen && <TransactionModal transaction={transactionToEdit} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
+      {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} onAddCategory={addCategory} />}
@@ -1548,6 +1687,36 @@ function AppTour({ step, stepNumber, totalSteps, onBack, onNext, onSkip }) {
         </div>
       </section>
     </div>
+  );
+}
+
+function NotificationPanel({ reminders, onClose, onDismiss, onAction }) {
+  return (
+    <section className="notification-panel" id="finance-notification-panel" aria-label="Monthly reminders">
+      <div className="notification-panel-heading">
+        <div><strong>Monthly reminders</strong><span>Goals, investments, and loans</span></div>
+        <button type="button" className="notification-close" onClick={onClose} aria-label="Close reminders"><X size={15} /></button>
+      </div>
+      {reminders.length ? (
+        <div className="notification-list">
+          {reminders.map((reminder) => (
+            <article className="notification-item" key={reminder.id}>
+              <div className="notification-item-topline">
+                <span className={`notification-kind ${reminder.kind.toLowerCase()}`}>{reminder.kind}</span>
+                <button type="button" className="notification-dismiss" onClick={() => onDismiss(reminder.id)} aria-label={`Dismiss ${reminder.title}`} title="Dismiss reminder"><X size={13} /></button>
+              </div>
+              <strong className="notification-title">{reminder.title}</strong>
+              <p>{reminder.description}</p>
+              <button type="button" className="notification-action" onClick={() => onAction(reminder)}>
+                {reminder.actionLabel}<ArrowUpRight size={14} />
+              </button>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="notification-empty">You’re all caught up for this month.</p>
+      )}
+    </section>
   );
 }
 
@@ -2386,18 +2555,19 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
   );
 }
 
-function TransactionModal({ transaction, onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
-  const [type, setType] = useState(transaction?.type ?? "Expense");
+function TransactionModal({ transaction, initialValues = {}, onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
+  const initialType = transaction?.type ?? initialValues.type ?? "Expense";
+  const [type, setType] = useState(initialType);
   const [name, setName] = useState(transaction?.name ?? "");
   const [amount, setAmount] = useState(transaction ? String(transaction.amount) : "");
   const [cost, setCost] = useState(transaction?.cost ? String(transaction.cost) : "");
-  const [category, setCategory] = useState(transaction?.category ?? CATEGORIES.Expense[0]);
+  const [category, setCategory] = useState(transaction?.category ?? categories[initialType][0]);
   const [date, setDate] = useState(transaction?.date ?? toDateInput(new Date()));
   const [note, setNote] = useState(transaction?.note ?? "");
   const [error, setError] = useState("");
   const [isPersonTransfer, setIsPersonTransfer] = useState(transaction?.isPersonTransfer ?? false);
   const [person, setPerson] = useState(transaction?.person ?? "");
-  const [goalId, setGoalId] = useState(transaction?.goalId ?? "");
+  const [goalId, setGoalId] = useState(transaction?.goalId ?? initialValues.goalId ?? "");
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [categoryError, setCategoryError] = useState("");

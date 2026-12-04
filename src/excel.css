@@ -29,6 +29,30 @@ body { background: #fff; font-size: 13px; }
 .workbook-currency { display: flex; align-items: center; gap: 6px; color: #737d75; font-size: 10px; }
 .workbook-currency select { padding: 5px 20px 5px 7px; border: 1px solid #d5ddd6; border-radius: 3px; color: #46534a; background: #fff; font-size: 11px; }
 .workbook-actions .primary-button { min-height: 32px; border-radius: 3px; box-shadow: none; font-size: 11px; }
+.notification-control { position: relative; display: flex; align-items: center; }
+.notification-button { position: relative; display: grid; width: 31px; height: 31px; place-items: center; border: 1px solid transparent; border-radius: 4px; color: #58665d; background: transparent; }
+.notification-button:hover, .notification-button[aria-expanded="true"] { border-color: #dce5dc; background: #f5f8f5; }
+.notification-count { position: absolute; top: -5px; right: -5px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 3px; border: 2px solid #fff; border-radius: 9px; color: #fff; background: #bf665a; font-size: 8px; font-weight: 700; line-height: 1; }
+.notification-panel { position: absolute; top: calc(100% + 9px); right: -8px; z-index: 20; display: flex; width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 560px); flex-direction: column; overflow: hidden; border: 1px solid #dfe6df; border-radius: 8px; color: #344238; background: #fff; box-shadow: 0 12px 32px rgba(27, 44, 32, .18); }
+.notification-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px; border-bottom: 1px solid #e8ede8; }
+.notification-panel-heading strong, .notification-panel-heading span { display: block; }
+.notification-panel-heading strong { color: #29372e; font-size: 12px; }
+.notification-panel-heading span { margin-top: 3px; color: #778279; font-size: 9px; }
+.notification-close, .notification-dismiss { display: grid; flex: 0 0 auto; place-items: center; border: 0; border-radius: 4px; color: #778279; background: transparent; }
+.notification-close { width: 28px; height: 28px; }
+.notification-dismiss { width: 23px; height: 23px; }
+.notification-close:hover, .notification-dismiss:hover { color: #344238; background: #f0f4f0; }
+.notification-list { overflow-y: auto; }
+.notification-item { padding: 12px 15px; border-bottom: 1px solid #edf0ed; }
+.notification-item:last-child { border-bottom: 0; }
+.notification-item-topline { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notification-kind { color: #426d4e; font-size: 8px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+.notification-kind.loan { color: #a8731f; }
+.notification-title { display: block; margin-top: 3px; color: #344238; font-size: 11px; font-weight: 650; }
+.notification-item p { margin: 4px 0 9px; color: #778279; font-size: 9px; line-height: 1.5; }
+.notification-action { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; color: #217346; background: transparent; font-size: 9px; font-weight: 650; }
+.notification-action:hover { color: #185c38; text-decoration: underline; }
+.notification-empty { margin: 0; padding: 22px 15px; color: #778279; font-size: 10px; text-align: center; }
 .main-content { min-height: calc(100vh - 58px); margin: 0; }
 .page-content { max-width: 1260px; padding: 22px 26px 36px; }
 .page-heading { align-items: center; margin-bottom: 17px; }
@@ -342,6 +366,7 @@ html[data-theme="dark"] .recharts-text { fill: #94a197; }
   .workbook-brand { min-height: 52px; }
   .sheet-tabs { grid-row: 2; grid-column: 1 / -1; min-height: 39px; border-top: 1px solid #e3e8e4; }
   .workbook-actions { grid-row: 1; grid-column: 2; justify-content: flex-end; }
+  .notification-panel { position: fixed; top: 102px; right: 12px; }
   .main-content { min-height: calc(100vh - 91px); }
   .page-content { padding: 18px 16px 30px; }
 }
@@ -353,6 +378,8 @@ html[data-theme="dark"] .recharts-text { fill: #94a197; }
   .sheet-tabs::-webkit-scrollbar { display: none; }
   .sheet-tab { flex: 0 0 auto; justify-content: center; padding: 0 10px; font-size: 10.5px; }
   .workbook-actions { gap: 7px; }
+  .notification-panel { top: 94px; right: 10px; }
+  .notification-button { width: 28px; height: 28px; }
   .workbook-currency > span { display: none; }
   .workbook-currency select { padding: 5px 16px 5px 5px; font-size: 10px; }
   .workbook-actions .primary-button { gap: 4px; min-height: 30px; padding: 0 7px; font-size: 9px; }
@@ -502,6 +529,25 @@ html[data-theme="dark"] .modal-heading .eyebrow {
 }
 
 html[data-theme="dark"] .sheet-tab.active::after { background: #9be8b0; }
+html[data-theme="dark"] .notification-button { color: #b6c2b9; }
+html[data-theme="dark"] .notification-button:hover,
+html[data-theme="dark"] .notification-button[aria-expanded="true"] { border-color: #344039; background: #202923; }
+html[data-theme="dark"] .notification-count { border-color: #121713; }
+html[data-theme="dark"] .notification-panel { border-color: #344039; color: #dfe7e1; background: #1a211d; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+html[data-theme="dark"] .notification-panel-heading { border-color: #344039; }
+html[data-theme="dark"] .notification-panel-heading strong,
+html[data-theme="dark"] .notification-title { color: #edf3ef; }
+html[data-theme="dark"] .notification-panel-heading span,
+html[data-theme="dark"] .notification-item p,
+html[data-theme="dark"] .notification-empty { color: #b6c2b9; }
+html[data-theme="dark"] .notification-item { border-color: #303b33; }
+html[data-theme="dark"] .notification-kind { color: #9be8b0; }
+html[data-theme="dark"] .notification-kind.loan { color: #f0c36b; }
+html[data-theme="dark"] .notification-close,
+html[data-theme="dark"] .notification-dismiss { color: #b6c2b9; }
+html[data-theme="dark"] .notification-close:hover,
+html[data-theme="dark"] .notification-dismiss:hover { color: #edf3ef; background: #303b33; }
+html[data-theme="dark"] .notification-action { color: #9be8b0; }
 html[data-theme="dark"] .type-badge.income {
   color: #a4e9b7;
   background: #244b34;
