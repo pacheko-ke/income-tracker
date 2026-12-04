@@ -1833,34 +1833,45 @@ function AuthScreen({ configured = true, initialError = "" }) {
   return (
     <main className="auth-page">
       <section className="auth-card">
-        <img src="/icon.svg" alt="" className="auth-logo" />
-        <span className="eyebrow">LEDGERLY</span>
+        <div className="auth-brand">
+          <img src="/icon.svg" alt="" className="auth-logo" />
+          <span>Ledgerly</span>
+        </div>
         {!configured ? (
           <>
-            <h1>Connect Supabase</h1>
+            <div className="auth-intro">
+              <span className="auth-kicker">SETUP</span>
+              <h1>Connect Supabase</h1>
+            </div>
             <p>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>, or the public <code>SUPABASE_URL</code> and <code>SUPABASE_ANON_KEY</code> / <code>SUPABASE_PUBLISHABLE_KEY</code>, in your environment.</p>
             <p className="auth-note">Run the SQL in <code>supabase/schema.sql</code> in your Supabase project first. Existing browser data will not be imported.</p>
           </>
         ) : (
           <>
-            <h1>{mode === "signup" ? "Create your account" : "Sign in to Ledgerly"}</h1>
-            <p>Your financial data is private to your account and securely stored in Supabase.</p>
+            <div className="auth-intro">
+              <span className="auth-kicker">{mode === "signup" ? "A FRESH START" : "WELCOME BACK"}</span>
+              <h1>{mode === "signup" ? "Your money, in focus." : "Welcome back."}</h1>
+              <p>{mode === "signup" ? "Create an account to start your ledger." : "Sign in to pick up where you left off."}</p>
+            </div>
             <form className="auth-form" onSubmit={submit}>
-              <label className="form-label">Email
-                <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <label className="form-label auth-field">Email
+                <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
               </label>
-              <label className="form-label">Password
+              <label className="form-label auth-field">Password
                 <input type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
               </label>
               {error && <p className="auth-error" role="alert">{error}</p>}
               {notice && <p className="auth-notice" role="status">{notice}</p>}
               <button className="primary-button auth-submit" type="submit" disabled={busy}>
-                {busy ? "Please wait…" : mode === "signup" ? "Create account" : "Sign in"}
+                {busy ? "Please wait…" : <><span>{mode === "signup" ? "Create account" : "Sign in"}</span><ArrowUpRight size={17} /></>}
               </button>
             </form>
-            <button type="button" className="auth-mode-toggle" onClick={() => { setMode((current) => current === "signin" ? "signup" : "signin"); setError(""); setNotice(""); }}>
-              {mode === "signup" ? "Already have an account? Sign in" : "New to Ledgerly? Create an account"}
-            </button>
+            <div className="auth-switch">
+              <span>{mode === "signup" ? "Already have an account?" : "New to Ledgerly?"}</span>
+              <button type="button" className="auth-mode-toggle" onClick={() => { setMode((current) => current === "signin" ? "signup" : "signin"); setError(""); setNotice(""); }}>
+                {mode === "signup" ? "Sign in" : "Create account"}
+              </button>
+            </div>
           </>
         )}
       </section>
