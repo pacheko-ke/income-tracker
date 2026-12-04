@@ -528,3 +528,12 @@ html[data-theme="dark"] .empty-chart-icon {
   color: #a4e9b7;
   background: #244b34;
 }
+
+@media (hover: none) and (pointer: coarse) {
+  .page-content {
+    width: 100%;
+    max-width: none;
+    margin-right: 0;
+    margin-left: 0;
+  }
+}
