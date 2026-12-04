@@ -25,7 +25,7 @@ Do not put a Supabase `service_role` key in this frontend or in any `VITE_` vari
 
 ## Debts and lending
 
-The **Debts** sheet tracks money borrowed and money lent, including principal, annual interest rate, term in months, final maturity date, and payment history. Choose flat-rate or reducing-balance interest to generate a monthly installment schedule backwards from the maturity date. Record an actual payment against a schedule installment; principal updates the outstanding balance, while interest is automatically recorded as an expense for borrowed debt or income for money lent. The schedule is a projection; actual interest is entered when recording each payment rather than accrued automatically.
+The **Debts** sheet tracks money borrowed and money lent, including principal, annual interest rate, term in months, final maturity date, and payment history. Borrowed loans can include a one-time processing fee, recorded as an expense on the loan date and kept outside principal. Choose flat-rate or reducing-balance interest to generate a monthly installment schedule backwards from the maturity date. Record an actual payment against a schedule installment; principal updates the outstanding balance, while interest is automatically recorded as an expense for borrowed debt or income for money lent. The schedule is a projection; actual interest is entered when recording each payment rather than accrued automatically.
 
 ## Deploy to Vercel
 

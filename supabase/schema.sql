@@ -53,6 +53,8 @@ create table if not exists public.debts (
   name text not null check (length(trim(name)) > 0),
   counterparty text not null check (length(trim(counterparty)) > 0),
   principal numeric(14, 2) not null check (principal > 0),
+  processing_fee numeric(14, 2) not null default 0 check (processing_fee >= 0),
+  origination_date date not null default current_date,
   annual_interest_rate numeric(8, 4) check (annual_interest_rate is null or annual_interest_rate >= 0),
   due_date date,
   term_months integer check (term_months is null or term_months between 1 and 600),
@@ -79,12 +81,18 @@ create table if not exists public.debt_payments (
 alter table public.debts
   add column if not exists term_months integer check (term_months is null or term_months between 1 and 600);
 alter table public.debts
+  add column if not exists processing_fee numeric(14, 2) not null default 0 check (processing_fee >= 0);
+alter table public.debts
+  add column if not exists origination_date date not null default current_date;
+alter table public.debts
   add column if not exists amortization_method text check (amortization_method is null or amortization_method in ('flat', 'reducing'));
 alter table public.debt_payments
   add column if not exists installment_number integer check (installment_number is null or installment_number > 0);
 
 alter table public.transactions
   add column if not exists debt_payment_id uuid references public.debt_payments (id) on delete set null;
+alter table public.transactions
+  add column if not exists debt_processing_fee_debt_id uuid references public.debts (id) on delete set null;
 
 create table if not exists public.custom_categories (
   id uuid primary key default gen_random_uuid(),
@@ -107,6 +115,9 @@ create index if not exists debt_payments_debt_installment_idx
 create unique index if not exists transactions_debt_payment_unique
   on public.transactions (debt_payment_id)
   where debt_payment_id is not null;
+create unique index if not exists transactions_debt_processing_fee_unique
+  on public.transactions (debt_processing_fee_debt_id)
+  where debt_processing_fee_debt_id is not null;
 
 alter table public.profiles enable row level security;
 alter table public.goals enable row level security;
@@ -149,6 +160,14 @@ create policy "Users manage their own transactions"
         select 1 from public.debt_payments
         where debt_payments.id = transactions.debt_payment_id
           and debt_payments.user_id = auth.uid()
+      )
+    )
+    and (
+      debt_processing_fee_debt_id is null
+      or exists (
+        select 1 from public.debts
+        where debts.id = transactions.debt_processing_fee_debt_id
+          and debts.user_id = auth.uid()
       )
     )
   );
@@ -247,6 +266,127 @@ $$;
 
 revoke all on function public.save_goal(uuid, text, numeric, uuid[]) from public;
 grant execute on function public.save_goal(uuid, text, numeric, uuid[]) to authenticated;
+
+drop function if exists public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text);
+
+create or replace function public.save_debt(
+  p_id uuid,
+  p_direction text,
+  p_name text,
+  p_counterparty text,
+  p_principal numeric,
+  p_processing_fee numeric,
+  p_origination_date date,
+  p_annual_interest_rate numeric,
+  p_due_date date,
+  p_term_months integer,
+  p_amortization_method text,
+  p_note text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_owner uuid;
+  v_existing_principal numeric;
+  v_existing_fee numeric;
+  v_existing_direction text;
+  v_existing_origination_date date;
+  v_fee_transaction_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication is required';
+  end if;
+
+  if p_direction is null or p_direction not in ('Borrowed', 'Lent')
+    or length(trim(coalesce(p_name, ''))) = 0
+    or length(trim(coalesce(p_counterparty, ''))) = 0
+    or p_principal is null or p_principal <= 0
+    or p_processing_fee is null or p_processing_fee < 0
+    or p_origination_date is null
+    or p_annual_interest_rate is null or p_annual_interest_rate < 0
+    or p_due_date is null
+    or p_term_months is null or p_term_months not between 1 and 600
+    or p_amortization_method is null or p_amortization_method not in ('flat', 'reducing')
+    or (p_direction = 'Lent' and p_processing_fee > 0) then
+    raise exception 'Loan details are not valid';
+  end if;
+
+  select user_id, principal, processing_fee, direction, origination_date
+  into v_owner, v_existing_principal, v_existing_fee, v_existing_direction, v_existing_origination_date
+  from public.debts
+  where id = p_id
+  for update;
+
+  if found then
+    if v_owner <> auth.uid() then
+      raise exception 'Loan does not belong to the authenticated user';
+    end if;
+
+    if v_existing_direction <> p_direction then
+      raise exception 'Loan direction cannot be changed';
+    end if;
+    if exists (select 1 from public.debt_payments where debt_id = p_id)
+      and v_existing_principal <> p_principal then
+      raise exception 'Original principal cannot be changed after payments are recorded';
+    end if;
+    if v_existing_fee > 0 and p_processing_fee <> v_existing_fee then
+      raise exception 'A recorded processing fee cannot be changed';
+    end if;
+    if v_existing_fee > 0 and p_origination_date <> v_existing_origination_date then
+      raise exception 'Loan date cannot be changed after its processing fee is recorded';
+    end if;
+
+    update public.debts
+    set name = p_name,
+        counterparty = p_counterparty,
+        principal = p_principal,
+        processing_fee = p_processing_fee,
+        origination_date = p_origination_date,
+        annual_interest_rate = p_annual_interest_rate,
+        due_date = p_due_date,
+        term_months = p_term_months,
+        amortization_method = p_amortization_method,
+        note = coalesce(p_note, '')
+    where id = p_id and user_id = auth.uid();
+  else
+    insert into public.debts (
+      id, user_id, direction, name, counterparty, principal, processing_fee,
+      origination_date, annual_interest_rate, due_date, term_months,
+      amortization_method, note
+    ) values (
+      p_id, auth.uid(), p_direction, p_name, p_counterparty, p_principal, p_processing_fee,
+      p_origination_date, p_annual_interest_rate, p_due_date, p_term_months,
+      p_amortization_method, coalesce(p_note, '')
+    );
+  end if;
+
+  if p_processing_fee > 0 then
+    select id into v_fee_transaction_id
+    from public.transactions
+    where debt_processing_fee_debt_id = p_id;
+
+    if v_fee_transaction_id is null then
+      insert into public.transactions (
+        id, user_id, name, category, type, amount, cost, transaction_date, note,
+        is_person_transfer, person, goal_id, debt_payment_id, debt_processing_fee_debt_id
+      ) values (
+        gen_random_uuid(), auth.uid(), 'Processing fee: ' || p_name, 'Fees & charges',
+        'Expense', p_processing_fee, 0, p_origination_date,
+        'Loan processing fee · ' || p_counterparty, false, '', null, null, p_id
+      )
+      returning id into v_fee_transaction_id;
+    end if;
+  end if;
+
+  return v_fee_transaction_id;
+end;
+$$;
+
+revoke all on function public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text) from public, anon;
+grant execute on function public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text) to authenticated;
 
 drop function if exists public.record_debt_payment(uuid, uuid, numeric, numeric, date, text);
 drop function if exists public.record_debt_payment(uuid, uuid, integer, numeric, numeric, date, text);

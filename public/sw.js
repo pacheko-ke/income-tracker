@@ -1,4 +1,4 @@
-const CACHE_NAME = "ledgerly-v4";
+const CACHE_NAME = "ledgerly-v5";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

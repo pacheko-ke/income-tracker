@@ -61,6 +61,7 @@ export async function loadLedger(userId) {
       person: row.person ?? "",
       goalId: row.goal_id ?? "",
       debtPaymentId: row.debt_payment_id ?? "",
+      debtProcessingFeeDebtId: row.debt_processing_fee_debt_id ?? "",
     })),
     budgets: budgetRows.map((row) => ({
       id: row.id,
@@ -88,6 +89,8 @@ export async function loadLedger(userId) {
       name: row.name,
       counterparty: row.counterparty,
       principal: Number(row.principal),
+      processingFee: Number(row.processing_fee),
+      originationDate: row.origination_date,
       annualInterestRate: row.annual_interest_rate === null || row.annual_interest_rate === undefined ? null : Number(row.annual_interest_rate),
       dueDate: row.due_date ?? "",
       termMonths: row.term_months === null || row.term_months === undefined ? null : Number(row.term_months),
@@ -115,6 +118,7 @@ export async function saveTransaction(userId, transaction) {
     person: transaction.person ?? "",
     goal_id: transaction.goalId || null,
     debt_payment_id: transaction.debtPaymentId || null,
+    debt_processing_fee_debt_id: transaction.debtProcessingFeeDebtId || null,
   }));
 }
 
@@ -158,18 +162,19 @@ export async function saveHolding(userId, holding) {
 }
 
 export async function saveDebt(userId, debt) {
-  return unwrap(await client().from("debts").upsert({
-    id: debt.id,
-    user_id: userId,
-    direction: debt.direction,
-    name: debt.name,
-    counterparty: debt.counterparty,
-    principal: debt.principal,
-    annual_interest_rate: debt.annualInterestRate,
-    due_date: debt.dueDate || null,
-    term_months: debt.termMonths,
-    amortization_method: debt.amortizationMethod,
-    note: debt.note ?? "",
+  return unwrap(await client().rpc("save_debt", {
+    p_id: debt.id,
+    p_direction: debt.direction,
+    p_name: debt.name,
+    p_counterparty: debt.counterparty,
+    p_principal: debt.principal,
+    p_processing_fee: debt.processingFee,
+    p_origination_date: debt.originationDate,
+    p_annual_interest_rate: debt.annualInterestRate,
+    p_due_date: debt.dueDate,
+    p_term_months: debt.termMonths,
+    p_amortization_method: debt.amortizationMethod,
+    p_note: debt.note ?? "",
   }));
 }
 

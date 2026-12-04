@@ -61,7 +61,7 @@ import {
 } from "recharts";
 
 const CATEGORIES = {
-  Expense: ["Food & drink", "Transport", "Shopping", "Housing", "Health", "Entertainment", "Other"],
+  Expense: ["Food & drink", "Transport", "Shopping", "Housing", "Health", "Entertainment", "Fees & charges", "Other"],
   Income: ["Salary", "Freelance", "Business", "Gift", "Other"],
   Investment: ["Stocks", "Funds", "Crypto", "Retirement", "Other"],
 };
@@ -83,6 +83,7 @@ const CATEGORY_COLORS = {
   Crypto: "#e5a56e",
   Retirement: "#75ae8e",
   Interest: "#9baba5",
+  "Fees & charges": "#c99758",
 };
 
 const CURRENCY_OPTIONS = [
@@ -635,10 +636,29 @@ function App() {
   async function handleSaveDebt(debt) {
     const isEditing = debts.some((item) => item.id === debt.id);
     try {
-      await saveDebtRecord(userId, debt);
+      const processingFeeTransactionId = await saveDebtRecord(userId, debt);
       setDebts((current) => isEditing
         ? current.map((item) => item.id === debt.id ? debt : item)
         : [debt, ...current]);
+      if (processingFeeTransactionId) {
+        setTransactions((current) => current.some((item) => item.debtProcessingFeeDebtId === debt.id)
+          ? current
+          : [{
+            id: processingFeeTransactionId,
+            debtProcessingFeeDebtId: debt.id,
+            name: `Processing fee: ${debt.name}`,
+            category: "Fees & charges",
+            type: "Expense",
+            amount: debt.processingFee,
+            cost: 0,
+            date: debt.originationDate,
+            note: `Loan processing fee · ${debt.counterparty}`,
+            isPersonTransfer: false,
+            person: "",
+            goalId: "",
+            debtPaymentId: "",
+          }, ...current]);
+      }
       setDebtModal(null);
       showToast(isEditing ? "Loan schedule updated" : "Debt or loan saved");
     } catch (error) {
@@ -1553,6 +1573,7 @@ function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
         </div>
         <div className="debt-details">
           <span>{formatCurrency(principalPaid, currency)} of {formatCurrency(debt.principal, currency)} principal {borrowedMoney ? "repaid" : "received"}</span>
+          {debt.processingFee > 0 && <span>One-time processing fee: {formatCurrency(debt.processingFee, currency)} · Expensed {formatDate(debt.originationDate)}</span>}
           <span>{hasSchedule ? `${debt.annualInterestRate}% annual · ${debt.amortizationMethod === "flat" ? "Flat rate" : "Reducing balance"} · ${debt.termMonths} monthly installments` : "Amortization schedule not set up"}</span>
           {debt.dueDate && <span>Maturity {formatDate(debt.dueDate)}</span>}
         </div>
@@ -1662,6 +1683,8 @@ function DebtModal({ debt, currency, onClose, onSave }) {
   const [name, setName] = useState(debt?.name ?? "");
   const [counterparty, setCounterparty] = useState(debt?.counterparty ?? "");
   const [principal, setPrincipal] = useState(debt ? String(debt.principal) : "");
+  const [processingFee, setProcessingFee] = useState(debt?.processingFee ? String(debt.processingFee) : "0");
+  const [originationDate, setOriginationDate] = useState(debt?.originationDate ?? toDateInput(new Date()));
   const [annualInterestRate, setAnnualInterestRate] = useState(debt?.annualInterestRate === null || debt?.annualInterestRate === undefined ? "" : String(debt.annualInterestRate));
   const [dueDate, setDueDate] = useState(debt?.dueDate ?? "");
   const [termMonths, setTermMonths] = useState(debt?.termMonths ? String(debt.termMonths) : "");
@@ -1670,11 +1693,13 @@ function DebtModal({ debt, currency, onClose, onSave }) {
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const hasPayments = (debt?.payments ?? []).length > 0;
+  const hasRecordedFee = (debt?.processingFee ?? 0) > 0;
 
   async function submit(event) {
     event.preventDefault();
     if (isSaving) return;
     const numericPrincipal = Number(principal);
+    const numericProcessingFee = Number(processingFee);
     const numericRate = Number(annualInterestRate);
     const numericTerm = Number(termMonths);
     if (!name.trim() || !counterparty.trim()) {
@@ -1683,6 +1708,10 @@ function DebtModal({ debt, currency, onClose, onSave }) {
     }
     if (!Number.isFinite(numericPrincipal) || numericPrincipal <= 0) {
       setError("Enter a principal amount greater than zero.");
+      return;
+    }
+    if (!Number.isFinite(numericProcessingFee) || numericProcessingFee < 0) {
+      setError("Enter a valid processing fee or zero.");
       return;
     }
     if (annualInterestRate.trim() === "" || !Number.isFinite(numericRate) || numericRate < 0) {
@@ -1711,6 +1740,8 @@ function DebtModal({ debt, currency, onClose, onSave }) {
         name: name.trim(),
         counterparty: counterparty.trim(),
         principal: numericPrincipal,
+        processingFee: direction === "Borrowed" ? numericProcessingFee : 0,
+        originationDate,
         annualInterestRate: numericRate,
         dueDate,
         termMonths: numericTerm,
@@ -1752,6 +1783,19 @@ function DebtModal({ debt, currency, onClose, onSave }) {
               <div className="rate-input-wrap"><input type="number" min="0" step="0.01" value={annualInterestRate} onChange={(event) => { setAnnualInterestRate(event.target.value); setError(""); }} placeholder="0.00" /><span>%</span></div>
             </label>
           </div>
+          <div className="form-row">
+            <label className="form-label">Loan date<input type="date" value={originationDate} onChange={(event) => { setOriginationDate(event.target.value); setError(""); }} required disabled={hasRecordedFee} /></label>
+            {direction === "Borrowed" && (
+              <label className="form-label">Loan processing fee <span className="optional-label">One-time expense · {currency}</span>
+                <div className="amount-input-wrap">
+                  <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+                  <input type="number" min="0" step="0.01" value={processingFee} onChange={(event) => { setProcessingFee(event.target.value); setError(""); }} placeholder="0.00" disabled={hasRecordedFee} />
+                </div>
+              </label>
+            )}
+          </div>
+          {hasRecordedFee && <p className="debt-form-hint">This processing fee has already been recorded as an expense and cannot be changed.</p>}
+          {!hasRecordedFee && direction === "Borrowed" && <p className="debt-form-hint">The processing fee is recorded once as an expense on the loan date. It does not increase principal or accrue interest.</p>}
           <div className="form-row">
             <label className="form-label">Interest method
               <select value={amortizationMethod} onChange={(event) => setAmortizationMethod(event.target.value)}>
@@ -2121,8 +2165,8 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
                 <td><span className={`type-badge ${transaction.type.toLowerCase()}`}>{transaction.type}</span></td>
                 <td className={`amount-cell ${transaction.type.toLowerCase()}`}>{transaction.type === "Income" ? "+" : "−"}{formatCurrency(transaction.amount, currency)}</td>
                 <td className="amount-cell">{formatCurrency(transaction.cost ?? 0, currency)}</td>
-                <td className="action-cell">{transaction.debtPaymentId
-                  ? <span className="linked-transaction-indicator" title="Interest from debt payment" aria-label="Automatically recorded interest"><Check size={14} /></span>
+                <td className="action-cell">{transaction.debtPaymentId || transaction.debtProcessingFeeDebtId
+                  ? <span className="linked-transaction-indicator" title={transaction.debtPaymentId ? "Interest from debt payment" : "Loan processing fee"} aria-label="Automatically recorded loan cost"><Check size={14} /></span>
                   : <button type="button" className="icon-button" onClick={() => onEdit(transaction)} aria-label={`Edit ${transaction.name}`} title="Edit transaction"><Pencil size={15} /></button>}</td>
               </tr>
             );
