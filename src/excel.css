@@ -388,7 +388,6 @@ html[data-theme="dark"] .recharts-text { fill: #94a197; }
   .date-cell { font-size: 7.5px !important; }
   .type-badge { padding: 2px 4px; font-size: 7px; }
   .amount-cell { font-size: 8px !important; }
-  .action-heading, .action-cell { display: none; }
   .transaction-toolbar { align-items: stretch; flex-direction: column; }
   .search-field { width: 100%; }
   .filter-controls { flex-wrap: wrap; }
@@ -448,6 +447,7 @@ body { font-size: 14px; }
 .tooltip-row, .tooltip-row strong { color: #46534a; font-size: 11px; }
 
 @media (max-width: 600px) {
+  .transaction-table { min-width: 700px; }
   .form-row-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sheet-tab { font-size: 12px; }
   .workbook-brand span { font-size: 10px; }
