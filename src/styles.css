@@ -129,7 +129,7 @@ h1, h2, p { margin-top: 0; }
 .transactions-panel { margin-top: 15px; padding: 18px 19px 0; overflow: hidden; }
 .transaction-heading { align-items: center; margin-bottom: 12px; }
 .text-button { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; color: #548064; background: transparent; font-size: 10px; font-weight: 600; }
-.table-scroll { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.table-scroll { width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; contain: paint; }
 .transaction-table { width: 100%; border-collapse: collapse; text-align: left; }
 .transaction-table thead { background: #fafbfa; }
 .transaction-table th { height: 34px; padding: 0 10px; color: #9ba49e; font-size: 8px; font-weight: 700; letter-spacing: .75px; white-space: nowrap; }
