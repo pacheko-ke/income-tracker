@@ -8,6 +8,10 @@ create table if not exists public.goals (
   user_id uuid not null references auth.users (id) on delete cascade,
   name text not null,
   target numeric(14, 2) not null check (target > 0),
+  recurring_contribution boolean not null default false,
+  contribution_amount numeric(14, 2) check (contribution_amount is null or contribution_amount > 0),
+  contribution_frequency text not null default 'monthly' check (contribution_frequency in ('weekly', 'monthly', 'yearly')),
+  archived boolean not null default false,
   unique (id, user_id)
 );
 
@@ -24,7 +28,26 @@ create table if not exists public.transactions (
   is_person_transfer boolean not null default false,
   person text not null default '',
   goal_id uuid references public.goals (id) on delete set null,
+  recurring_expense_id uuid,
+  payment_method text not null default '',
+  reference text not null default '',
   created_at timestamptz not null default now()
+);
+
+create table if not exists public.recurring_expenses (
+  id uuid primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  category text not null,
+  amount numeric(14, 2) not null check (amount > 0),
+  frequency text not null check (frequency in ('weekly', 'monthly', 'yearly')),
+  due_date date not null,
+  payment_method text not null default '',
+  note text not null default '',
+  email_reminder boolean not null default true,
+  reminder_sent_for date,
+  created_at timestamptz not null default now(),
+  unique (id, user_id)
 );
 
 create table if not exists public.budgets (
@@ -50,6 +73,7 @@ create table if not exists public.debts (
   id uuid primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
   direction text not null check (direction in ('Borrowed', 'Lent')),
+  loan_type text not null default 'Personal debt' check (loan_type in ('Sacco', 'Personal debt', 'Bank loan')),
   name text not null check (length(trim(name)) > 0),
   counterparty text not null check (length(trim(counterparty)) > 0),
   principal numeric(14, 2) not null check (principal > 0),
@@ -71,6 +95,9 @@ create table if not exists public.debt_payments (
   installment_number integer check (installment_number is null or installment_number > 0),
   principal_amount numeric(14, 2) not null default 0 check (principal_amount >= 0),
   interest_amount numeric(14, 2) not null default 0 check (interest_amount >= 0),
+  payment_cost numeric(14, 2) not null default 0 check (payment_cost >= 0),
+  payment_method text not null default '',
+  reference text not null default '',
   payment_date date not null,
   note text not null default '',
   created_at timestamptz not null default now(),
@@ -93,6 +120,43 @@ alter table public.transactions
   add column if not exists debt_payment_id uuid references public.debt_payments (id) on delete set null;
 alter table public.transactions
   add column if not exists debt_processing_fee_debt_id uuid references public.debts (id) on delete set null;
+alter table public.transactions
+  add column if not exists recurring_expense_id uuid;
+alter table public.transactions
+  add column if not exists payment_method text not null default '';
+alter table public.transactions
+  add column if not exists reference text not null default '';
+alter table public.goals
+  add column if not exists recurring_contribution boolean not null default false;
+alter table public.goals
+  add column if not exists contribution_amount numeric(14, 2) check (contribution_amount is null or contribution_amount > 0);
+alter table public.goals
+  add column if not exists contribution_frequency text not null default 'monthly' check (contribution_frequency in ('weekly', 'monthly', 'yearly'));
+alter table public.goals
+  add column if not exists archived boolean not null default false;
+alter table public.debt_payments
+  add column if not exists payment_cost numeric(14, 2) not null default 0 check (payment_cost >= 0);
+alter table public.debt_payments
+  add column if not exists payment_method text not null default '';
+alter table public.debt_payments
+  add column if not exists reference text not null default '';
+alter table public.debts
+  add column if not exists loan_type text not null default 'Personal debt' check (loan_type in ('Sacco', 'Personal debt', 'Bank loan'));
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'transactions_recurring_expense_fk'
+      and conrelid = 'public.transactions'::regclass
+  ) then
+    alter table public.transactions
+      add constraint transactions_recurring_expense_fk
+      foreign key (recurring_expense_id)
+      references public.recurring_expenses (id) on delete set null;
+  end if;
+end;
+$$;
 
 create table if not exists public.custom_categories (
   id uuid primary key default gen_random_uuid(),
@@ -106,6 +170,8 @@ create unique index if not exists custom_categories_unique_name
 
 create index if not exists transactions_user_date_idx
   on public.transactions (user_id, transaction_date desc);
+create index if not exists recurring_expenses_user_due_idx
+  on public.recurring_expenses (user_id, due_date);
 create index if not exists debt_payments_user_debt_date_idx
   on public.debt_payments (user_id, debt_id, payment_date desc);
 drop index if exists public.debt_payments_debt_installment_unique;
@@ -127,6 +193,7 @@ alter table public.holdings enable row level security;
 alter table public.debts enable row level security;
 alter table public.debt_payments enable row level security;
 alter table public.custom_categories enable row level security;
+alter table public.recurring_expenses enable row level security;
 
 drop policy if exists "Users manage their own profile" on public.profiles;
 create policy "Users manage their own profile"
@@ -137,6 +204,12 @@ create policy "Users manage their own profile"
 drop policy if exists "Users manage their own goals" on public.goals;
 create policy "Users manage their own goals"
   on public.goals for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage their own recurring expenses" on public.recurring_expenses;
+create policy "Users manage their own recurring expenses"
+  on public.recurring_expenses for all to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -168,6 +241,14 @@ create policy "Users manage their own transactions"
         select 1 from public.debts
         where debts.id = transactions.debt_processing_fee_debt_id
           and debts.user_id = auth.uid()
+      )
+    )
+    and (
+      recurring_expense_id is null
+      or exists (
+        select 1 from public.recurring_expenses
+        where recurring_expenses.id = transactions.recurring_expense_id
+          and recurring_expenses.user_id = auth.uid()
       )
     )
   );
@@ -213,6 +294,7 @@ create policy "Users manage their own categories"
 
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update, delete on public.goals to authenticated;
+grant select, insert, update, delete on public.recurring_expenses to authenticated;
 revoke delete on public.transactions from authenticated;
 grant select, insert, update on public.transactions to authenticated;
 grant select, insert, update, delete on public.budgets to authenticated;
@@ -221,11 +303,17 @@ grant select, insert, update on public.debts to authenticated;
 grant select on public.debt_payments to authenticated;
 grant select, insert, update, delete on public.custom_categories to authenticated;
 
+drop function if exists public.save_goal(uuid, text, numeric, uuid[]);
+drop function if exists public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text);
 create or replace function public.save_goal(
   p_id uuid,
   p_name text,
   p_target numeric,
-  p_transaction_ids uuid[]
+  p_transaction_ids uuid[],
+  p_recurring_contribution boolean,
+  p_contribution_amount numeric,
+  p_contribution_frequency text,
+  p_archived boolean
 )
 returns void
 language plpgsql
@@ -237,10 +325,27 @@ begin
     raise exception 'Authentication is required';
   end if;
 
-  insert into public.goals (id, user_id, name, target)
-  values (p_id, auth.uid(), p_name, p_target)
+  if p_recurring_contribution
+    and (p_contribution_amount is null or p_contribution_amount <= 0
+      or p_contribution_frequency not in ('weekly', 'monthly', 'yearly')) then
+    raise exception 'Recurring contribution details are not valid';
+  end if;
+
+  insert into public.goals (
+    id, user_id, name, target, recurring_contribution, contribution_amount, contribution_frequency, archived
+  )
+  values (
+    p_id, auth.uid(), p_name, p_target, p_recurring_contribution,
+    case when p_recurring_contribution then p_contribution_amount else null end,
+    p_contribution_frequency, p_archived
+  )
   on conflict (id) do update
-    set name = excluded.name, target = excluded.target
+    set name = excluded.name,
+        target = excluded.target,
+        recurring_contribution = excluded.recurring_contribution,
+        contribution_amount = excluded.contribution_amount,
+        contribution_frequency = excluded.contribution_frequency,
+        archived = excluded.archived
     where public.goals.user_id = auth.uid();
 
   if not exists (
@@ -264,14 +369,16 @@ begin
 end;
 $$;
 
-revoke all on function public.save_goal(uuid, text, numeric, uuid[]) from public;
-grant execute on function public.save_goal(uuid, text, numeric, uuid[]) to authenticated;
+revoke all on function public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean) from public;
+grant execute on function public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean) to authenticated;
 
 drop function if exists public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text);
+drop function if exists public.save_debt(uuid, text, text, text, text, numeric, numeric, date, numeric, date, integer, text, text);
 
 create or replace function public.save_debt(
   p_id uuid,
   p_direction text,
+  p_loan_type text,
   p_name text,
   p_counterparty text,
   p_principal numeric,
@@ -301,6 +408,7 @@ begin
   end if;
 
   if p_direction is null or p_direction not in ('Borrowed', 'Lent')
+    or p_loan_type is null or p_loan_type not in ('Sacco', 'Personal debt', 'Bank loan')
     or length(trim(coalesce(p_name, ''))) = 0
     or length(trim(coalesce(p_counterparty, ''))) = 0
     or p_principal is null or p_principal <= 0
@@ -340,7 +448,8 @@ begin
     end if;
 
     update public.debts
-    set name = p_name,
+    set loan_type = p_loan_type,
+        name = p_name,
         counterparty = p_counterparty,
         principal = p_principal,
         processing_fee = p_processing_fee,
@@ -353,11 +462,11 @@ begin
     where id = p_id and user_id = auth.uid();
   else
     insert into public.debts (
-      id, user_id, direction, name, counterparty, principal, processing_fee,
+      id, user_id, direction, loan_type, name, counterparty, principal, processing_fee,
       origination_date, annual_interest_rate, due_date, term_months,
       amortization_method, note
     ) values (
-      p_id, auth.uid(), p_direction, p_name, p_counterparty, p_principal, p_processing_fee,
+      p_id, auth.uid(), p_direction, p_loan_type, p_name, p_counterparty, p_principal, p_processing_fee,
       p_origination_date, p_annual_interest_rate, p_due_date, p_term_months,
       p_amortization_method, coalesce(p_note, '')
     );
@@ -385,11 +494,13 @@ begin
 end;
 $$;
 
-revoke all on function public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text) from public, anon;
-grant execute on function public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text) to authenticated;
+revoke all on function public.save_debt(uuid, text, text, text, text, numeric, numeric, date, numeric, date, integer, text, text) from public, anon;
+grant execute on function public.save_debt(uuid, text, text, text, text, numeric, numeric, date, numeric, date, integer, text, text) to authenticated;
 
 drop function if exists public.record_debt_payment(uuid, uuid, numeric, numeric, date, text);
 drop function if exists public.record_debt_payment(uuid, uuid, integer, numeric, numeric, date, text);
+drop function if exists public.record_debt_payment(uuid, uuid, integer, numeric, numeric, numeric, date, text);
+drop function if exists public.record_debt_payment(uuid, uuid, integer, numeric, numeric, numeric, text, text, date, text);
 
 create or replace function public.record_debt_payment(
   p_id uuid,
@@ -397,6 +508,9 @@ create or replace function public.record_debt_payment(
   p_installment_number integer,
   p_principal_amount numeric,
   p_interest_amount numeric,
+  p_payment_cost numeric,
+  p_payment_method text,
+  p_reference text,
   p_payment_date date,
   p_note text
 )
@@ -408,6 +522,7 @@ as $$
 declare
   v_owner uuid;
   v_direction text;
+  v_loan_type text;
   v_name text;
   v_principal numeric;
   v_term_months integer;
@@ -424,18 +539,22 @@ begin
   if p_installment_number is null or p_installment_number < 1
     or p_principal_amount is null or p_principal_amount < 0
     or p_interest_amount is null or p_interest_amount < 0
+    or p_payment_cost is null or p_payment_cost < 0
     or p_principal_amount + p_interest_amount <= 0 then
     raise exception 'Enter a positive payment amount';
   end if;
 
-  select user_id, direction, name, principal, term_months, due_date, annual_interest_rate, amortization_method
-  into v_owner, v_direction, v_name, v_principal, v_term_months, v_due_date, v_annual_interest_rate, v_amortization_method
+  select user_id, direction, loan_type, name, principal, term_months, due_date, annual_interest_rate, amortization_method
+  into v_owner, v_direction, v_loan_type, v_name, v_principal, v_term_months, v_due_date, v_annual_interest_rate, v_amortization_method
   from public.debts
   where id = p_debt_id
   for update;
 
   if not found or v_owner <> auth.uid() then
     raise exception 'Debt does not belong to the authenticated user';
+  end if;
+  if p_payment_cost > 0 and v_loan_type <> 'Personal debt' then
+    raise exception 'Payment transaction costs are only supported for personal debt';
   end if;
 
   if v_term_months is null or v_due_date is null or v_annual_interest_rate is null
@@ -453,20 +572,31 @@ begin
   end if;
 
   insert into public.debt_payments (
-    id, debt_id, user_id, installment_number, principal_amount, interest_amount, payment_date, note
+    id, debt_id, user_id, installment_number, principal_amount, interest_amount, payment_cost,
+    payment_method, reference, payment_date, note
   ) values (
-    p_id, p_debt_id, auth.uid(), p_installment_number, p_principal_amount, p_interest_amount, p_payment_date, coalesce(p_note, '')
+    p_id, p_debt_id, auth.uid(), p_installment_number, p_principal_amount, p_interest_amount, p_payment_cost,
+    coalesce(p_payment_method, ''), coalesce(p_reference, ''), p_payment_date, coalesce(p_note, '')
   );
 
   if p_interest_amount > 0 then
     insert into public.transactions (
       id, user_id, name, category, type, amount, cost, transaction_date, note,
-      is_person_transfer, person, goal_id, debt_payment_id
+      is_person_transfer, person, goal_id, debt_payment_id, payment_method, reference
     ) values (
       gen_random_uuid(), auth.uid(), 'Interest: ' || v_name, 'Interest',
       case when v_direction = 'Borrowed' then 'Expense' else 'Income' end,
-      p_interest_amount, 0, p_payment_date, coalesce(p_note, ''),
-      false, '', null, p_id
+      p_interest_amount, p_payment_cost, p_payment_date, coalesce(p_note, ''),
+      false, '', null, p_id, coalesce(p_payment_method, ''), coalesce(p_reference, '')
+    ) returning id into v_transaction_id;
+  elsif p_payment_cost > 0 then
+    insert into public.transactions (
+      id, user_id, name, category, type, amount, cost, transaction_date, note,
+      is_person_transfer, person, goal_id, debt_payment_id, payment_method, reference
+    ) values (
+      gen_random_uuid(), auth.uid(), 'Payment cost: ' || v_name, 'Fees & charges',
+      'Expense', p_payment_cost, 0, p_payment_date, coalesce(p_note, ''),
+      false, '', null, p_id, coalesce(p_payment_method, ''), coalesce(p_reference, '')
     ) returning id into v_transaction_id;
   end if;
 
@@ -474,5 +604,70 @@ begin
 end;
 $$;
 
-revoke all on function public.record_debt_payment(uuid, uuid, integer, numeric, numeric, date, text) from public, anon;
-grant execute on function public.record_debt_payment(uuid, uuid, integer, numeric, numeric, date, text) to authenticated;
+revoke all on function public.record_debt_payment(uuid, uuid, integer, numeric, numeric, numeric, text, text, date, text) from public, anon;
+grant execute on function public.record_debt_payment(uuid, uuid, integer, numeric, numeric, numeric, text, text, date, text) to authenticated;
+
+create or replace function public.record_recurring_expense_payment(
+  p_id uuid,
+  p_recurring_expense_id uuid,
+  p_amount numeric,
+  p_payment_date date,
+  p_payment_method text,
+  p_reference text,
+  p_note text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_expense public.recurring_expenses%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication is required';
+  end if;
+  if p_amount is null or p_amount <= 0 or p_payment_date is null then
+    raise exception 'Enter a valid payment amount and date';
+  end if;
+
+  select * into v_expense
+  from public.recurring_expenses
+  where id = p_recurring_expense_id and user_id = auth.uid()
+  for update;
+  if not found then
+    raise exception 'Recurring expense does not belong to the authenticated user';
+  end if;
+
+  insert into public.transactions (
+    id, user_id, name, category, type, amount, cost, transaction_date, note,
+    recurring_expense_id, payment_method, reference
+  ) values (
+    p_id, auth.uid(), v_expense.name, v_expense.category, 'Expense', p_amount, 0,
+    p_payment_date, coalesce(p_note, v_expense.note), v_expense.id,
+    coalesce(p_payment_method, ''), coalesce(p_reference, '')
+  );
+
+  update public.recurring_expenses
+  set due_date = case frequency
+      when 'weekly' then due_date + interval '1 week'
+      when 'monthly' then case
+        when due_date = (date_trunc('month', due_date::timestamp) + interval '1 month - 1 day')::date
+          then (date_trunc('month', due_date::timestamp) + interval '2 months - 1 day')::date
+        else (due_date + interval '1 month')::date
+      end
+      else case
+        when due_date = (date_trunc('month', due_date::timestamp) + interval '1 month - 1 day')::date
+          then (date_trunc('month', due_date::timestamp) + interval '13 months - 1 day')::date
+        else (due_date + interval '1 year')::date
+      end
+    end,
+    reminder_sent_for = null
+  where id = v_expense.id and user_id = auth.uid();
+
+  return p_id;
+end;
+$$;
+
+revoke all on function public.record_recurring_expense_payment(uuid, uuid, numeric, date, text, text, text) from public, anon;
+grant execute on function public.record_recurring_expense_payment(uuid, uuid, numeric, date, text, text, text) to authenticated;

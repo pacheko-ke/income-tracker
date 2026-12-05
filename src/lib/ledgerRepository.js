@@ -12,7 +12,7 @@ function unwrap(result) {
 
 export async function loadLedger(userId) {
   const db = client();
-  const [transactions, budgets, goals, holdings, debts, debtPayments, categories, profile] = await Promise.all([
+  const [transactions, budgets, goals, holdings, debts, debtPayments, categories, recurringExpenses, profile] = await Promise.all([
     db.from("transactions").select("*").eq("user_id", userId).order("transaction_date", { ascending: false }),
     db.from("budgets").select("*").eq("user_id", userId),
     db.from("goals").select("*").eq("user_id", userId),
@@ -20,6 +20,7 @@ export async function loadLedger(userId) {
     db.from("debts").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
     db.from("debt_payments").select("*").eq("user_id", userId).order("payment_date", { ascending: false }),
     db.from("custom_categories").select("*").eq("user_id", userId).order("name"),
+    db.from("recurring_expenses").select("*").eq("user_id", userId).order("due_date"),
     db.from("profiles").select("currency").eq("user_id", userId).maybeSingle(),
   ]);
   const transactionRows = unwrap(transactions);
@@ -29,6 +30,7 @@ export async function loadLedger(userId) {
   const debtRows = unwrap(debts);
   const debtPaymentRows = unwrap(debtPayments);
   const categoryRows = unwrap(categories);
+  const recurringExpenseRows = unwrap(recurringExpenses);
   const profileRow = unwrap(profile);
   const customCategories = { Expense: [], Income: [], Investment: [] };
   const paymentsByDebtId = new Map();
@@ -41,6 +43,9 @@ export async function loadLedger(userId) {
       installmentNumber: row.installment_number === null ? null : Number(row.installment_number),
       principalAmount: Number(row.principal_amount),
       interestAmount: Number(row.interest_amount),
+      paymentCost: Number(row.payment_cost ?? 0),
+      paymentMethod: row.payment_method ?? "",
+      reference: row.reference ?? "",
       date: row.payment_date,
       note: row.note ?? "",
     });
@@ -62,6 +67,9 @@ export async function loadLedger(userId) {
       goalId: row.goal_id ?? "",
       debtPaymentId: row.debt_payment_id ?? "",
       debtProcessingFeeDebtId: row.debt_processing_fee_debt_id ?? "",
+      recurringExpenseId: row.recurring_expense_id ?? "",
+      paymentMethod: row.payment_method ?? "",
+      reference: row.reference ?? "",
     })),
     budgets: budgetRows.map((row) => ({
       id: row.id,
@@ -72,6 +80,10 @@ export async function loadLedger(userId) {
       id: row.id,
       name: row.name,
       target: Number(row.target),
+      recurringContribution: row.recurring_contribution ?? false,
+      contributionAmount: row.contribution_amount === null || row.contribution_amount === undefined ? null : Number(row.contribution_amount),
+      contributionFrequency: row.contribution_frequency ?? "monthly",
+      archived: row.archived ?? false,
       transactionIds: transactionRows.filter((transaction) => transaction.goal_id === row.id).map((transaction) => transaction.id),
     })),
     holdings: holdingRows.map((row) => ({
@@ -86,6 +98,7 @@ export async function loadLedger(userId) {
     debts: debtRows.map((row) => ({
       id: row.id,
       direction: row.direction,
+      loanType: row.loan_type ?? "Personal debt",
       name: row.name,
       counterparty: row.counterparty,
       principal: Number(row.principal),
@@ -97,6 +110,17 @@ export async function loadLedger(userId) {
       amortizationMethod: row.amortization_method ?? "",
       note: row.note ?? "",
       payments: paymentsByDebtId.get(row.id) ?? [],
+    })),
+    recurringExpenses: recurringExpenseRows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      amount: Number(row.amount),
+      frequency: row.frequency,
+      dueDate: row.due_date,
+      paymentMethod: row.payment_method ?? "",
+      note: row.note ?? "",
+      emailReminder: row.email_reminder ?? true,
     })),
     customCategories,
     currency: profileRow?.currency ?? "KES",
@@ -119,6 +143,9 @@ export async function saveTransaction(userId, transaction) {
     goal_id: transaction.goalId || null,
     debt_payment_id: transaction.debtPaymentId || null,
     debt_processing_fee_debt_id: transaction.debtProcessingFeeDebtId || null,
+    recurring_expense_id: transaction.recurringExpenseId || null,
+    payment_method: transaction.paymentMethod ?? "",
+    reference: transaction.reference ?? "",
   }));
 }
 
@@ -141,6 +168,10 @@ export async function saveGoal(goal) {
     p_name: goal.name,
     p_target: goal.target,
     p_transaction_ids: goal.transactionIds,
+    p_recurring_contribution: goal.recurringContribution ?? false,
+    p_contribution_amount: goal.recurringContribution ? goal.contributionAmount : null,
+    p_contribution_frequency: goal.contributionFrequency ?? "monthly",
+    p_archived: goal.archived ?? false,
   }));
 }
 
@@ -165,6 +196,7 @@ export async function saveDebt(userId, debt) {
   return unwrap(await client().rpc("save_debt", {
     p_id: debt.id,
     p_direction: debt.direction,
+    p_loan_type: debt.loanType ?? "Personal debt",
     p_name: debt.name,
     p_counterparty: debt.counterparty,
     p_principal: debt.principal,
@@ -185,7 +217,41 @@ export async function recordDebtPayment(payment) {
     p_installment_number: payment.installmentNumber,
     p_principal_amount: payment.principalAmount,
     p_interest_amount: payment.interestAmount,
+    p_payment_cost: payment.paymentCost ?? 0,
+    p_payment_method: payment.paymentMethod ?? "",
+    p_reference: payment.reference ?? "",
     p_payment_date: payment.date,
+    p_note: payment.note ?? "",
+  }));
+}
+
+export async function saveRecurringExpense(userId, expense) {
+  return unwrap(await client().from("recurring_expenses").upsert({
+    id: expense.id,
+    user_id: userId,
+    name: expense.name,
+    category: expense.category,
+    amount: expense.amount,
+    frequency: expense.frequency,
+    due_date: expense.dueDate,
+    payment_method: expense.paymentMethod ?? "",
+    note: expense.note ?? "",
+    email_reminder: expense.emailReminder ?? true,
+  }));
+}
+
+export async function deleteRecurringExpense(userId, id) {
+  unwrap(await client().from("recurring_expenses").delete().eq("user_id", userId).eq("id", id));
+}
+
+export async function recordRecurringExpensePayment(payment) {
+  return unwrap(await client().rpc("record_recurring_expense_payment", {
+    p_id: payment.id,
+    p_recurring_expense_id: payment.recurringExpenseId,
+    p_amount: payment.amount,
+    p_payment_date: payment.date,
+    p_payment_method: payment.paymentMethod ?? "",
+    p_reference: payment.reference ?? "",
     p_note: payment.note ?? "",
   }));
 }

@@ -27,6 +27,15 @@ Do not put a Supabase `service_role` key in this frontend or in any `VITE_` vari
 
 The **Debts** sheet tracks money borrowed and money lent, including principal, annual interest rate, term in months, final maturity date, and payment history. Borrowed loans can include a one-time processing fee, recorded as an expense on the loan date and kept outside principal. Choose flat-rate or reducing-balance interest to generate a monthly installment schedule backwards from the maturity date. Record an actual payment against a schedule installment; principal updates the outstanding balance, while interest is automatically recorded as an expense for borrowed debt or income for money lent. The schedule is a projection; actual interest is entered when recording each payment rather than accrued automatically.
 
+Loans can be classified as Sacco, personal debt, or bank loans. Payment methods and references can be saved with transactions, and person-to-person transfers can reuse previously entered beneficiaries. Goals are ordered by progress, can be archived when achieved, and may have a suggested recurring contribution. Financial values can be hidden from the workbook header.
+
+The **Recurring** sheet stores regular bills and subscriptions. Recording a payment adds an expense transaction and advances its next due date. Enable email reminders on an expense to receive a message when it remains unpaid on its due date. Email delivery needs a deployed Supabase Edge Function and a Resend account:
+
+1. Re-run the latest `supabase/schema.sql` in the Supabase SQL Editor.
+2. Deploy `supabase/functions/recurring-expense-reminders/index.ts` with JWT verification disabled (the function validates its own secret header): `supabase functions deploy recurring-expense-reminders --no-verify-jwt`.
+3. Configure the function secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `REMINDER_FROM_EMAIL` (a verified Resend sender), and a strong `REMINDER_CRON_SECRET`. Never put these secrets in the frontend or source control.
+4. In Supabase Cron, schedule a daily `POST` to `https://<project-ref>.supabase.co/functions/v1/recurring-expense-reminders` and include the header `x-reminder-secret: <REMINDER_CRON_SECRET>`. Store the project URL and reminder secret in Supabase Vault if the Cron job calls the function with `pg_net`. The function skips bills already reminded for their current due date; recording payment advances the date and enables the next reminder.
+
 ## Deploy to Vercel
 
 Import the repository into Vercel and use the Vite defaults (`npm run build`, output directory `dist`). Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the Vercel project's environment variables for each deployment environment, then redeploy.

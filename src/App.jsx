@@ -5,6 +5,8 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   BarChart3,
   Bell,
   BriefcaseBusiness,
@@ -16,6 +18,8 @@ import {
   ChevronDown,
   Coffee,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Filter,
   HeartPulse,
@@ -36,6 +40,7 @@ import {
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
 import { getNextUnpaidInstallment } from "./lib/financeReminders.js";
+import { addRecurrenceDate } from "./lib/recurringExpenses.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
   deleteBudget as deleteBudgetRecord,
@@ -49,6 +54,9 @@ import {
   saveGoal as saveGoalRecord,
   saveHolding as saveHoldingRecord,
   saveTransaction as saveTransactionRecord,
+  saveRecurringExpense as saveRecurringExpenseRecord,
+  deleteRecurringExpense as deleteRecurringExpenseRecord,
+  recordRecurringExpensePayment as recordRecurringExpensePaymentRecord,
   recordDebtPayment as recordDebtPaymentRecord,
 } from "./lib/ledgerRepository.js";
 import {
@@ -210,7 +218,7 @@ function readStoredData(key, fallback) {
 function getLedgerLoadError(error) {
   const message = error?.message || "";
   if (error?.code === "PGRST205"
-    || ["public.transactions", "public.debts", "public.debt_payments"].some((table) => message.includes(table) && message.includes("schema cache"))) {
+    || ["public.transactions", "public.debts", "public.debt_payments", "public.recurring_expenses"].some((table) => message.includes(table) && message.includes("schema cache"))) {
     return "The Supabase tables are missing or not visible yet. Run the latest supabase/schema.sql in the SQL Editor for the project configured in your environment, then retry.";
   }
   return message || "Unable to load your ledger.";
@@ -258,6 +266,7 @@ function App() {
   const [goals, setGoals] = useState([]);
   const [holdings, setHoldings] = useState([]);
   const [debts, setDebts] = useState([]);
+  const [recurringExpenses, setRecurringExpenses] = useState([]);
   const [currency, setCurrency] = useState("KES");
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -270,6 +279,7 @@ function App() {
     const stored = readStoredData("ledgerly-theme-preference", null);
     return stored === "dark" ? "dark" : "light";
   });
+  const [valuesHidden, setValuesHidden] = useState(() => readStoredData("ledgerly-values-hidden", false) === true);
   const [activePage, setActivePage] = useState("Overview");
   const [tourStep, setTourStep] = useState(null);
   const [range, setRange] = useState("30 days");
@@ -284,6 +294,8 @@ function App() {
   const [holdingModal, setHoldingModal] = useState(null);
   const [debtModal, setDebtModal] = useState(null);
   const [debtPaymentModal, setDebtPaymentModal] = useState(null);
+  const [recurringExpenseModal, setRecurringExpenseModal] = useState(null);
+  const [recurringPaymentModal, setRecurringPaymentModal] = useState(null);
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState("success");
   const [dismissedReminderIds, setDismissedReminderIds] = useState([]);
@@ -341,6 +353,7 @@ function App() {
       setGoals([]);
       setHoldings([]);
       setDebts([]);
+      setRecurringExpenses([]);
       setCurrency("KES");
       setLedgerLoadedUserId(null);
       setActivePage("Overview");
@@ -360,6 +373,7 @@ function App() {
     setGoals([]);
     setHoldings([]);
     setDebts([]);
+    setRecurringExpenses([]);
     loadLedger(userId)
       .then((ledger) => {
         if (!active) return;
@@ -369,6 +383,7 @@ function App() {
         setGoals(ledger.goals);
         setHoldings(ledger.holdings);
         setDebts(ledger.debts);
+        setRecurringExpenses(ledger.recurringExpenses);
         setCurrency(ledger.currency);
         setLedgerLoadedUserId(userId);
         const tourStorageKey = `ledgerly-app-tour:${userId}`;
@@ -401,6 +416,15 @@ function App() {
     localStorage.setItem("ledgerly-theme-preference", JSON.stringify(theme));
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#121713" : "#217346");
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.valuesHidden = String(valuesHidden);
+    try {
+      localStorage.setItem("ledgerly-values-hidden", JSON.stringify(valuesHidden));
+    } catch (error) {
+      showToast(`Could not save your privacy preference: ${error.message || String(error)}`, "warning");
+    }
+  }, [valuesHidden]);
 
   useEffect(() => {
     function checkMonthlyWrapAvailability() {
@@ -512,7 +536,7 @@ function App() {
       .filter((transaction) => categoryFilter === "All categories" || transaction.category === categoryFilter)
       .filter((transaction) => {
         const query = search.trim().toLowerCase();
-        return !query || `${transaction.name} ${transaction.category} ${transaction.note ?? ""}`.toLowerCase().includes(query);
+        return !query || `${transaction.name} ${transaction.category} ${transaction.note ?? ""} ${transaction.paymentMethod ?? ""} ${transaction.reference ?? ""} ${transaction.person ?? ""}`.toLowerCase().includes(query);
       })
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, range, typeFilter, categoryFilter, search]);
@@ -584,6 +608,7 @@ function App() {
   const financeReminders = useMemo(() => {
     const reminders = [];
     goalSummaries.forEach((goal) => {
+      if (goal.archived) return;
       const contributedThisMonth = transactions.some((transaction) =>
         transaction.type === "Investment"
         && transaction.date.startsWith(reminderMonthKey)
@@ -632,9 +657,22 @@ function App() {
       });
     });
 
+    const today = toDateInput(new Date());
+    recurringExpenses.forEach((expense) => {
+      if (expense.dueDate > today) return;
+      reminders.push({
+        id: `recurring:${expense.id}:${expense.dueDate}`,
+        kind: "Recurring expense",
+        title: `${expense.name} is due`,
+        description: `${formatCurrency(expense.amount, currency)} was due ${formatDate(expense.dueDate)}. Record the payment when paid.`,
+        actionLabel: "Record payment",
+        recurringExpense: expense,
+      });
+    });
+
     const dismissedIds = new Set(dismissedReminderIds);
     return reminders.filter((reminder) => !dismissedIds.has(reminder.id));
-  }, [goalSummaries, transactions, reminderMonthKey, currency, holdings, debts, dismissedReminderIds]);
+  }, [goalSummaries, transactions, reminderMonthKey, currency, holdings, debts, recurringExpenses, dismissedReminderIds]);
 
   useEffect(() => {
     if (!userId || ledgerLoadedUserId !== userId || ledgerLoading || tourStep !== null || !financeReminders.length) return;
@@ -699,7 +737,10 @@ function App() {
   function handleReminderAction(reminder) {
     dismissReminder(reminder.id);
     setNotificationsOpen(false);
-    if (reminder.kind === "Goal") {
+    if (reminder.kind === "Recurring expense") {
+      setActivePage("Recurring");
+      setRecurringPaymentModal(reminder.recurringExpense);
+    } else if (reminder.kind === "Goal") {
       setActivePage("Transactions");
       openAddTransaction({ type: "Investment", goalId: reminder.goalId });
     } else if (reminder.kind === "Investment") {
@@ -726,6 +767,67 @@ function App() {
       );
     } catch (error) {
       showOperationError(isEditing ? "Could not update transaction" : "Could not save transaction", error);
+    }
+  }
+
+  async function handleSaveRecurringExpense(expense) {
+    const isEditing = recurringExpenses.some((item) => item.id === expense.id);
+    try {
+      await saveRecurringExpenseRecord(userId, expense);
+      setRecurringExpenses((current) => isEditing
+        ? current.map((item) => item.id === expense.id ? expense : item)
+        : [...current, expense].sort((a, b) => a.dueDate.localeCompare(b.dueDate)));
+      setRecurringExpenseModal(null);
+      showToast(isEditing ? "Recurring expense updated" : "Recurring expense added");
+    } catch (error) {
+      showOperationError("Could not save recurring expense", error);
+    }
+  }
+
+  async function handleDeleteRecurringExpense(id) {
+    try {
+      await deleteRecurringExpenseRecord(userId, id);
+      setRecurringExpenses((current) => current.filter((expense) => expense.id !== id));
+      showToast("Recurring expense deleted");
+    } catch (error) {
+      showOperationError("Could not delete recurring expense", error);
+    }
+  }
+
+  async function handleRecordRecurringPayment(payment) {
+    const expense = recurringExpenses.find((item) => item.id === payment.recurringExpenseId);
+    if (!expense) {
+      showToast("Could not record payment: recurring expense was not found.");
+      return;
+    }
+    try {
+      await recordRecurringExpensePaymentRecord(payment);
+      const transaction = {
+        id: payment.id,
+        name: expense.name,
+        category: expense.category,
+        type: "Expense",
+        amount: payment.amount,
+        cost: 0,
+        date: payment.date,
+        note: payment.note || expense.note || "",
+        isPersonTransfer: false,
+        person: "",
+        goalId: "",
+        debtPaymentId: "",
+        debtProcessingFeeDebtId: "",
+        recurringExpenseId: expense.id,
+        paymentMethod: payment.paymentMethod,
+        reference: payment.reference,
+      };
+      setTransactions((current) => [transaction, ...current]);
+      setRecurringExpenses((current) => current.map((item) => item.id === expense.id
+        ? { ...item, dueDate: addRecurrenceDate(item.dueDate, item.frequency) }
+        : item));
+      setRecurringPaymentModal(null);
+      showToast("Recurring expense payment recorded");
+    } catch (error) {
+      showOperationError("Could not record recurring expense payment", error);
     }
   }
 
@@ -797,6 +899,17 @@ function App() {
       ));
     } catch (error) {
       showOperationError("Could not delete goal", error);
+    }
+  }
+
+  async function handleArchiveGoal(goal, archived) {
+    const updatedGoal = { ...goal, archived };
+    try {
+      await saveGoalRecord(updatedGoal);
+      setGoals((current) => current.map((item) => item.id === goal.id ? updatedGoal : item));
+      showToast(archived ? "Goal archived" : "Goal restored");
+    } catch (error) {
+      showOperationError(archived ? "Could not archive goal" : "Could not restore goal", error);
     }
   }
 
@@ -881,12 +994,29 @@ function App() {
         category: "Interest",
         type: debt.direction === "Borrowed" ? "Expense" : "Income",
         amount: payment.interestAmount,
+        cost: payment.paymentCost ?? 0,
+        date: payment.date,
+        note: payment.note,
+        isPersonTransfer: false,
+        person: "",
+        goalId: "",
+        paymentMethod: payment.paymentMethod ?? "",
+        reference: payment.reference ?? "",
+      } : payment.paymentCost > 0 ? {
+        id: interestTransactionId,
+        debtPaymentId: payment.id,
+        name: `Payment cost: ${debt.name}`,
+        category: "Fees & charges",
+        type: "Expense",
+        amount: payment.paymentCost,
         cost: 0,
         date: payment.date,
         note: payment.note,
         isPersonTransfer: false,
         person: "",
         goalId: "",
+        paymentMethod: payment.paymentMethod ?? "",
+        reference: payment.reference ?? "",
       } : null;
       const warning = interestTransaction
         ? getBudgetWarning(interestTransaction, transactions, budgets)
@@ -904,7 +1034,7 @@ function App() {
 
   function exportTransactions() {
     const rows = [
-      ["Date", "Name", "Type", "Category", "Amount", "Transaction cost", "Note"],
+      ["Date", "Name", "Type", "Category", "Amount", "Transaction cost", "Payment method", "Transaction reference", "Beneficiary", "Note"],
       ...filteredTransactions.map((transaction) => [
         transaction.date,
         transaction.name,
@@ -912,13 +1042,12 @@ function App() {
         transaction.category,
         transaction.amount,
         transaction.cost ?? 0,
+        transaction.paymentMethod ?? "",
+        transaction.reference ?? "",
+        transaction.person ?? "",
         transaction.note ?? "",
       ]),
     ];
-    rows[0].push("Person transfer", "Person");
-    filteredTransactions.forEach((transaction, index) => {
-      rows[index + 1].push(transaction.isPersonTransfer ? "Yes" : "No", transaction.person ?? "");
-    });
     const csv = rows.map((row) => row.map((field) => `"${String(field).replaceAll('"', '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
     const link = document.createElement("a");
@@ -1000,7 +1129,7 @@ function App() {
           <div><strong>Ledgerly</strong><span>Personal Finance</span></div>
         </div>
         <nav className="sheet-tabs" aria-label="Workbook sheets">
-          {["Overview", "Transactions", "Analytics", "Budgets", "Goals", "Debts"].map((page) => (
+          {["Overview", "Transactions", "Recurring", "Analytics", "Budgets", "Goals", "Debts"].map((page) => (
             <button key={page} className={`sheet-tab ${activePage === page ? "active" : ""}`} onClick={() => navigate(page)}>
               {page}{page === "Transactions" && <span>{transactions.length}</span>}
             </button>
@@ -1044,6 +1173,16 @@ function App() {
             title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
           >
             {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <button
+            type="button"
+            className="theme-toggle values-toggle"
+            onClick={() => setValuesHidden((hidden) => !hidden)}
+            aria-label={valuesHidden ? "Show financial values" : "Hide financial values"}
+            aria-pressed={valuesHidden}
+            title={valuesHidden ? "Show financial values" : "Hide financial values"}
+          >
+            {valuesHidden ? <Eye size={16} /> : <EyeOff size={16} />}
           </button>
           <label className="workbook-currency">
             <span>Currency</span>
@@ -1104,6 +1243,17 @@ function App() {
             />
           )}
 
+          {activePage === "Recurring" && (
+            <RecurringExpensesPage
+              expenses={recurringExpenses}
+              currency={currency}
+              onAdd={() => setRecurringExpenseModal({})}
+              onEdit={setRecurringExpenseModal}
+              onDelete={handleDeleteRecurringExpense}
+              onRecordPayment={setRecurringPaymentModal}
+            />
+          )}
+
           {activePage === "Analytics" && (
             <AnalyticsPage
               currency={currency}
@@ -1141,6 +1291,13 @@ function App() {
               onAddGoal={() => setGoalModal({})}
               onEditGoal={setGoalModal}
               onDeleteGoal={handleDeleteGoal}
+              onArchiveGoal={handleArchiveGoal}
+              onContributeGoal={(goal) => openAddTransaction({
+                type: "Investment",
+                goalId: goal.id,
+                name: `Contribution: ${goal.name}`,
+                amount: goal.recurringContribution ? String(goal.contributionAmount) : "",
+              })}
               onAddHolding={() => setHoldingModal({})}
               onEditHolding={setHoldingModal}
               onDeleteHolding={handleDeleteHolding}
@@ -1158,12 +1315,14 @@ function App() {
         </div>
       </main>
 
-      {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
+      {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} beneficiaries={[...new Set(transactions.filter((item) => item.isPersonTransfer && item.person?.trim()).map((item) => item.person.trim()))]} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} onAddCategory={addCategory} />}
       {debtModal && <DebtModal debt={debtModal.debt} currency={currency} onClose={() => setDebtModal(null)} onSave={handleSaveDebt} />}
       {debtPaymentModal && <DebtPaymentModal debt={debtPaymentModal.debt} installment={debtPaymentModal.installment} currency={currency} onClose={() => setDebtPaymentModal(null)} onSave={handleRecordDebtPayment} />}
+      {recurringExpenseModal && <RecurringExpenseModal expense={recurringExpenseModal} categories={categoryOptions.Expense} onClose={() => setRecurringExpenseModal(null)} onSave={handleSaveRecurringExpense} />}
+      {recurringPaymentModal && <RecurringPaymentModal expense={recurringPaymentModal} currency={currency} onClose={() => setRecurringPaymentModal(null)} onSave={handleRecordRecurringPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
       {tourStep !== null && (
         <AppTour
@@ -1521,6 +1680,178 @@ function TransactionsPage({ transactions, currency, range, setRange, search, set
   );
 }
 
+function RecurringExpensesPage({ expenses, currency, onAdd, onEdit, onDelete, onRecordPayment }) {
+  const today = toDateInput(new Date());
+  return (
+    <>
+      <PageHeading eyebrow="BILLS & SUBSCRIPTIONS" title="Recurring expenses" description="Keep regular bills on schedule and record each payment in your ledger.">
+        <button type="button" className="primary-button" onClick={onAdd}><Plus size={16} /> Add recurring expense</button>
+      </PageHeading>
+      {expenses.length ? (
+        <section className="recurring-expense-grid">
+          {expenses.map((expense) => {
+            const isDue = expense.dueDate <= today;
+            return (
+              <article className={`panel recurring-expense-card ${isDue ? "due" : ""}`} key={expense.id}>
+                <div className="recurring-expense-heading">
+                  <div><h2>{expense.name}</h2><span>{expense.category} · {expense.frequency}</span></div>
+                  <div className="budget-card-actions">
+                    <button className="icon-button" onClick={() => onEdit(expense)} aria-label={`Edit ${expense.name}`} title="Edit recurring expense"><Pencil size={15} /></button>
+                    <button className="icon-button" onClick={() => { if (window.confirm(`Delete recurring expense “${expense.name}”?`)) onDelete(expense.id); }} aria-label={`Delete ${expense.name}`} title="Delete recurring expense"><Trash2 size={15} /></button>
+                  </div>
+                </div>
+                <strong className="recurring-expense-amount">{formatCurrency(expense.amount, currency)}</strong>
+                <p className={isDue ? "recurring-due-label" : "recurring-next-label"}>
+                  {isDue ? `Due ${formatDate(expense.dueDate)} · payment not recorded` : `Next due ${formatDate(expense.dueDate)}`}
+                </p>
+                {expense.emailReminder && <span className="recurring-email-hint">Email reminder enabled</span>}
+                <button type="button" className="primary-button" onClick={() => onRecordPayment(expense)}><Check size={15} /> Record payment</button>
+              </article>
+            );
+          })}
+        </section>
+      ) : (
+        <div className="panel planning-empty">
+          <div className="empty-chart-icon"><CalendarDays size={20} /></div>
+          <strong>No recurring expenses yet</strong>
+          <span>Add rent, subscriptions, or regular bills to get due-date reminders and record payments quickly.</span>
+          <button type="button" className="primary-button" onClick={onAdd}><Plus size={15} /> Add recurring expense</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function RecurringExpenseModal({ expense, categories, onClose, onSave }) {
+  const [name, setName] = useState(expense.name ?? "");
+  const [category, setCategory] = useState(expense.category ?? categories[0] ?? "Other");
+  const [amount, setAmount] = useState(expense.amount ? String(expense.amount) : "");
+  const [frequency, setFrequency] = useState(expense.frequency ?? "monthly");
+  const [dueDate, setDueDate] = useState(expense.dueDate ?? toDateInput(new Date()));
+  const [paymentMethod, setPaymentMethod] = useState(expense.paymentMethod ?? "");
+  const [note, setNote] = useState(expense.note ?? "");
+  const [emailReminder, setEmailReminder] = useState(expense.emailReminder ?? true);
+  const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (isSaving) return;
+    const numericAmount = Number(amount);
+    if (!name.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0 || !dueDate) {
+      setError("Enter a name, a valid amount, and the next due date.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: expense.id ?? crypto.randomUUID(),
+        name: name.trim(),
+        category,
+        amount: numericAmount,
+        frequency,
+        dueDate,
+        paymentMethod: paymentMethod.trim(),
+        note: note.trim(),
+        emailReminder,
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="recurring-expense-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">BILLS & SUBSCRIPTIONS</span><h2 id="recurring-expense-title">{expense.id ? "Edit recurring expense" : "Add recurring expense"}</h2><p>Record a payment to create a transaction and move the due date forward.</p></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <label className="form-label">Expense name<input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="e.g. Rent or internet" /></label>
+          <div className="form-row">
+            <label className="form-label">Category<select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select></label>
+            <label className="form-label">Amount<input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(""); }} placeholder="0.00" /></label>
+          </div>
+          <div className="form-row">
+            <label className="form-label">Frequency<select value={frequency} onChange={(event) => setFrequency(event.target.value)}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+            <label className="form-label">Next due date<input type="date" value={dueDate} onChange={(event) => { setDueDate(event.target.value); setError(""); }} required /></label>
+          </div>
+          <label className="form-label">Usual payment method <span className="optional-label">Optional</span><input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, bank transfer" /></label>
+          <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional details" /></label>
+          <label className="person-transfer-toggle recurring-reminder-toggle"><input type="checkbox" checked={emailReminder} onChange={(event) => setEmailReminder(event.target.checked)} /><span>Email me if this payment is still unpaid on its due date</span></label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved to your account</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button>
+            <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : <><Check size={15} /> Save expense</>}</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
+  const [amount, setAmount] = useState(String(expense.amount));
+  const [date, setDate] = useState(toDateInput(new Date()));
+  const [paymentMethod, setPaymentMethod] = useState(expense.paymentMethod ?? "");
+  const [reference, setReference] = useState("");
+  const [note, setNote] = useState(expense.note ?? "");
+  const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (isSaving) return;
+    const numericAmount = Number(amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setError("Enter a payment amount greater than zero.");
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await onSave({
+        id: crypto.randomUUID(),
+        recurringExpenseId: expense.id,
+        amount: numericAmount,
+        date,
+        paymentMethod: paymentMethod.trim(),
+        reference: reference.trim(),
+        note: note.trim(),
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="transaction-modal planning-modal" role="dialog" aria-modal="true" aria-labelledby="recurring-payment-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">RECURRING PAYMENT</span><h2 id="recurring-payment-title">Record {expense.name}</h2><p>Next due {formatDate(expense.dueDate)} · {expense.frequency}</p></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
+        </div>
+        <form onSubmit={submit}>
+          <label className="form-label">Amount <span className="field-currency">{currency}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(""); }} /></label>
+          <label className="form-label">Payment date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+          <div className="form-row">
+            <label className="form-label">Payment method<input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, cash" /></label>
+            <label className="form-label">Transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Receipt or confirmation number" /></label>
+          </div>
+          <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} /></label>
+          {error && <div className="form-error">{error}</div>}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Saved to your account</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button>
+            <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : <><Check size={15} /> Record payment</>}</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
 function BudgetsPage({ budgets, categories, currency, onAdd, onEdit, onDelete }) {
   const monthLabel = new Date().toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const warningBudgets = budgets.filter((budget) => budget.spent / budget.limit >= 0.8);
@@ -1720,9 +2051,12 @@ function NotificationPanel({ reminders, onClose, onDismiss, onAction }) {
   );
 }
 
-function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onAddHolding, onEditHolding, onDeleteHolding }) {
+function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onArchiveGoal, onContributeGoal, onAddHolding, onEditHolding, onDeleteHolding }) {
   const gain = portfolioSummary.currentValue - portfolioSummary.costBasis;
   const returnPercent = portfolioSummary.costBasis ? (gain / portfolioSummary.costBasis) * 100 : 0;
+  const activeGoals = goals.filter((goal) => !goal.archived)
+    .sort((a, b) => (b.current / b.target) - (a.current / a.target));
+  const archivedGoals = goals.filter((goal) => goal.archived);
 
   return (
     <>
@@ -1732,9 +2066,9 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
           <div><h2>Savings goals</h2><p>Link investment transactions to track contributions.</p></div>
           <button className="primary-button" onClick={onAddGoal}><Plus size={15} /> Add goal</button>
         </div>
-        {goals.length ? (
+        {activeGoals.length ? (
           <div className="goal-grid">
-            {goals.map((goal) => {
+            {activeGoals.map((goal) => {
               const percent = (goal.current / goal.target) * 100;
               const complete = percent >= 100;
               return (
@@ -1743,7 +2077,8 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
                     <div className="goal-name"><h3>{goal.name}</h3><span>{complete ? "Goal reached" : "Savings goal"}</span></div>
                     <div className="budget-card-actions">
                       <button className="icon-button" onClick={() => onEditGoal(goal)} aria-label={`Edit ${goal.name} goal`} title="Edit goal"><Pencil size={15} /></button>
-                      <button className="icon-button" onClick={() => onDeleteGoal(goal.id)} aria-label={`Delete ${goal.name} goal`} title="Delete goal"><Trash2 size={15} /></button>
+                      {complete && <button className="icon-button" onClick={() => onArchiveGoal(goal, true)} aria-label={`Archive ${goal.name} goal`} title="Archive achieved goal"><Archive size={15} /></button>}
+                      <button className="icon-button" onClick={() => { if (window.confirm(`Delete “${goal.name}”? This cannot be undone.`)) onDeleteGoal(goal.id); }} aria-label={`Delete ${goal.name} goal`} title="Delete goal"><Trash2 size={15} /></button>
                     </div>
                   </div>
                   <div className="goal-amounts"><strong>{formatCurrency(goal.current, currency)}</strong><span>of {formatCurrency(goal.target, currency)}</span></div>
@@ -1754,6 +2089,10 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
                     <span>{complete ? "Target reached" : `${formatCurrency(goal.target - goal.current, currency)} to go`}</span>
                     <strong>{Math.round(percent)}%</strong>
                   </div>
+                  {goal.recurringContribution && <p className="goal-recurring-note">Recurring contribution: {formatCurrency(goal.contributionAmount, currency)} · {goal.contributionFrequency}</p>}
+                  <button type="button" className="secondary-button goal-contribute-button" onClick={() => onContributeGoal(goal)} disabled={complete}>
+                    {goal.recurringContribution ? "Record contribution" : "Contribute"}
+                  </button>
                 </article>
               );
             })}
@@ -1766,6 +2105,26 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
           </div>
         )}
       </section>
+
+      {archivedGoals.length > 0 && (
+        <section className="plan-section">
+          <div className="plan-section-heading"><div><h2>Archived goals</h2><p>Completed goals you’ve put away.</p></div></div>
+          <div className="goal-grid">
+            {archivedGoals.map((goal) => (
+              <article className="panel goal-card archived-goal-card" key={goal.id}>
+                <div className="goal-card-heading">
+                  <div className="goal-name"><h3>{goal.name}</h3><span>Archived · {Math.round((goal.current / goal.target) * 100)}% achieved</span></div>
+                  <div className="budget-card-actions">
+                    <button className="icon-button" onClick={() => onArchiveGoal(goal, false)} aria-label={`Restore ${goal.name} goal`} title="Restore goal"><ArchiveRestore size={15} /></button>
+                    <button className="icon-button" onClick={() => { if (window.confirm(`Delete “${goal.name}”? This cannot be undone.`)) onDeleteGoal(goal.id); }} aria-label={`Delete ${goal.name} goal`} title="Delete goal"><Trash2 size={15} /></button>
+                  </div>
+                </div>
+                <div className="goal-amounts"><strong>{formatCurrency(goal.current, currency)}</strong><span>of {formatCurrency(goal.target, currency)}</span></div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="plan-section">
         <div className="plan-section-heading">
@@ -1899,7 +2258,7 @@ function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
       <article className="panel debt-card" key={debt.id}>
         <div className="debt-card-heading">
           <span className={`debt-icon ${borrowedMoney ? "borrowed" : "lent"}`}><ArrowLeftRight size={17} /></span>
-          <div className="debt-name"><h3>{debt.name}</h3><span>{borrowedMoney ? "You owe" : "Owed to you"} · {debt.counterparty}</span></div>
+          <div className="debt-name"><h3>{debt.name}</h3><span>{debt.loanType} · {borrowedMoney ? "You owe" : "Owed to you"} · {debt.counterparty}</span></div>
           <span className={`debt-status ${outstanding ? "open" : "settled"}`}>{outstanding ? "Open" : "Settled"}</span>
           <button type="button" className="icon-button" onClick={() => onEdit(debt)} aria-label={`Edit ${debt.name} loan details`} title="Edit loan details"><Pencil size={14} /></button>
         </div>
@@ -1971,6 +2330,9 @@ function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
                   <small>
                     Principal {formatCurrency(payment.principalAmount, currency)}
                     {payment.interestAmount > 0 && ` · Interest ${formatCurrency(payment.interestAmount, currency)}`}
+                    {payment.paymentCost > 0 && ` · Transaction cost ${formatCurrency(payment.paymentCost, currency)}`}
+                    {payment.paymentMethod && ` · ${payment.paymentMethod}`}
+                    {payment.reference && ` · Ref ${payment.reference}`}
                   </small>
                 </div>
               ))}
@@ -2023,6 +2385,7 @@ function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
 
 function DebtModal({ debt, currency, onClose, onSave }) {
   const [direction, setDirection] = useState(debt?.direction ?? "Borrowed");
+  const [loanType, setLoanType] = useState(debt?.loanType ?? "Personal debt");
   const [name, setName] = useState(debt?.name ?? "");
   const [counterparty, setCounterparty] = useState(debt?.counterparty ?? "");
   const [principal, setPrincipal] = useState(debt ? String(debt.principal) : "");
@@ -2080,6 +2443,7 @@ function DebtModal({ debt, currency, onClose, onSave }) {
       await onSave({
         id: debt?.id ?? crypto.randomUUID(),
         direction,
+        loanType,
         name: name.trim(),
         counterparty: counterparty.trim(),
         principal: numericPrincipal,
@@ -2109,6 +2473,13 @@ function DebtModal({ debt, currency, onClose, onSave }) {
             <select value={direction} onChange={(event) => setDirection(event.target.value)} disabled={Boolean(debt)}>
               <option value="Borrowed">Borrowed — I owe the money</option>
               <option value="Lent">Lent — someone owes me</option>
+            </select>
+          </label>
+          <label className="form-label">Loan type
+            <select value={loanType} onChange={(event) => setLoanType(event.target.value)}>
+              <option value="Sacco">Sacco</option>
+              <option value="Personal debt">Personal debt</option>
+              <option value="Bank loan">Bank loan</option>
             </select>
           </label>
           <div className="form-row">
@@ -2176,7 +2547,10 @@ function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
   const defaultInterest = Math.max(0, installment.interestAmount - installmentInterestPaid);
   const [principalAmount, setPrincipalAmount] = useState(String(defaultPrincipal));
   const [interestAmount, setInterestAmount] = useState(String(defaultInterest));
+  const [paymentCost, setPaymentCost] = useState("");
   const [date, setDate] = useState(toDateInput(new Date()));
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -2186,8 +2560,10 @@ function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
     if (isSaving) return;
     const numericPrincipal = Number(principalAmount);
     const numericInterest = Number(interestAmount);
+    const numericPaymentCost = paymentCost.trim() === "" ? 0 : Number(paymentCost);
     if (!Number.isFinite(numericPrincipal) || numericPrincipal < 0
       || !Number.isFinite(numericInterest) || numericInterest < 0
+      || !Number.isFinite(numericPaymentCost) || numericPaymentCost < 0
       || numericPrincipal + numericInterest <= 0) {
       setError("Enter a positive principal or interest amount.");
       return;
@@ -2205,6 +2581,9 @@ function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
         installmentNumber: installment.installmentNumber,
         principalAmount: numericPrincipal,
         interestAmount: numericInterest,
+        paymentCost: numericPaymentCost,
+        paymentMethod: paymentMethod.trim(),
+        reference: reference.trim(),
         date,
         note: note.trim(),
       });
@@ -2235,7 +2614,19 @@ function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
               </div>
             </label>
           </div>
+          {debt.loanType === "Personal debt" && borrowedMoney && (
+            <label className="form-label">Transaction cost <span className="optional-label">Optional · {currency}</span>
+              <div className="amount-input-wrap">
+                <span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span>
+                <input type="number" min="0" step="0.01" value={paymentCost} onChange={(event) => { setPaymentCost(event.target.value); setError(""); }} placeholder="0.00" />
+              </div>
+            </label>
+          )}
           <label className="form-label">Payment date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+          <div className="form-row">
+            <label className="form-label">Payment method<input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, bank transfer" /></label>
+            <label className="form-label">Transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Receipt or confirmation number" /></label>
+          </div>
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or reference" /></label>
           <p className="debt-form-hint">Principal changes the outstanding balance. Interest is added to your transactions as {borrowedMoney ? "an expense" : "income"}.</p>
           {error && <div className="form-error">{error}</div>}
@@ -2253,6 +2644,9 @@ function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
 function GoalModal({ goal, currency, transactions, onClose, onSave }) {
   const [name, setName] = useState(goal.name ?? "");
   const [target, setTarget] = useState(goal.target ? String(goal.target) : "");
+  const [recurringContribution, setRecurringContribution] = useState(goal.recurringContribution ?? false);
+  const [contributionAmount, setContributionAmount] = useState(goal.contributionAmount ? String(goal.contributionAmount) : "");
+  const [contributionFrequency, setContributionFrequency] = useState(goal.contributionFrequency ?? "monthly");
   const initialTransactionIds = [
     ...(goal.transactionIds ?? []),
     ...(goal.id ? transactions.filter((transaction) => transaction.goalId === goal.id).map((transaction) => transaction.id) : []),
@@ -2275,11 +2669,20 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
       setError("Enter a target greater than zero.");
       return;
     }
+    const numericContribution = Number(contributionAmount);
+    if (recurringContribution && (!Number.isFinite(numericContribution) || numericContribution <= 0)) {
+      setError("Enter a recurring contribution amount greater than zero.");
+      return;
+    }
     onSave({
       id: goal.id ?? crypto.randomUUID(),
       name: name.trim(),
       target: numericTarget,
       transactionIds: transactionIds.filter((id) => transactions.some((transaction) => transaction.id === id)),
+      recurringContribution,
+      contributionAmount: recurringContribution ? numericContribution : null,
+      contributionFrequency,
+      archived: goal.archived ?? false,
     });
   }
 
@@ -2298,6 +2701,22 @@ function GoalModal({ goal, currency, transactions, onClose, onSave }) {
               <input type="number" min="0.01" step="0.01" value={target} onChange={(event) => { setTarget(event.target.value); setError(""); }} placeholder="0.00" />
             </div>
           </label>
+          <label className="person-transfer-toggle goal-recurring-toggle">
+            <input type="checkbox" checked={recurringContribution} onChange={(event) => setRecurringContribution(event.target.checked)} />
+            <span>Set a recurring contribution</span>
+          </label>
+          {recurringContribution && (
+            <div className="form-row">
+              <label className="form-label">Contribution amount <span className="field-currency">{currency}</span>
+                <input type="number" min="0.01" step="0.01" value={contributionAmount} onChange={(event) => { setContributionAmount(event.target.value); setError(""); }} placeholder="0.00" />
+              </label>
+              <label className="form-label">Contribution frequency
+                <select value={contributionFrequency} onChange={(event) => setContributionFrequency(event.target.value)}>
+                  <option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option>
+                </select>
+              </label>
+            </div>
+          )}
           <div className="form-label">
             <span>Contributing transactions <span className="optional-label">Investments</span></span>
             <div className="goal-transaction-list">
@@ -2492,7 +2911,7 @@ function AnalyticsPage({ currency, totals, monthlyData, expenseCategories, bigge
         {personTransfers.length ? (
           <div className="table-scroll">
             <table className="transaction-table">
-              <thead><tr><th>PERSON</th><th>TRANSACTION</th><th>DIRECTION</th><th>DATE</th><th className="amount-heading">AMOUNT</th></tr></thead>
+              <thead><tr><th>BENEFICIARY</th><th>TRANSACTION</th><th>DIRECTION</th><th>DATE</th><th className="amount-heading">AMOUNT</th></tr></thead>
               <tbody>
                 {personTransfers.map((transfer) => (
                   <tr key={transfer.id}>
@@ -2537,7 +2956,7 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
             const Icon = categoryIcons[transaction.category] ?? (transaction.type === "Income" ? ArrowDownLeft : transaction.type === "Investment" ? BarChart3 : Wallet);
             return (
               <tr key={transaction.id}>
-                <td><div className="transaction-name-cell"><span className={`transaction-icon ${transaction.type.toLowerCase()}`}><Icon size={17} strokeWidth={1.9} /></span><span className="transaction-name-text"><strong>{transaction.name}</strong>{transaction.note && <small>{transaction.note}</small>}</span></div></td>
+                <td><div className="transaction-name-cell"><span className={`transaction-icon ${transaction.type.toLowerCase()}`}><Icon size={17} strokeWidth={1.9} /></span><span className="transaction-name-text"><strong>{transaction.name}</strong>{(transaction.note || transaction.paymentMethod || transaction.reference || transaction.person) && <small>{[transaction.note, transaction.paymentMethod && `Paid via ${transaction.paymentMethod}`, transaction.reference && `Ref ${transaction.reference}`, transaction.person && `Beneficiary ${transaction.person}`].filter(Boolean).join(" · ")}</small>}</span></div></td>
                 <td><span className="category-chip"><i className="legend-dot" style={{ backgroundColor: CATEGORY_COLORS[transaction.category] ?? "#9baba5" }} />{transaction.category}</span></td>
                 <td className="date-cell">{formatDate(transaction.date)}</td>
                 <td><span className={`type-badge ${transaction.type.toLowerCase()}`}>{transaction.type}</span></td>
@@ -2555,11 +2974,11 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
   );
 }
 
-function TransactionModal({ transaction, initialValues = {}, onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
+function TransactionModal({ transaction, initialValues = {}, beneficiaries = [], onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
   const initialType = transaction?.type ?? initialValues.type ?? "Expense";
   const [type, setType] = useState(initialType);
-  const [name, setName] = useState(transaction?.name ?? "");
-  const [amount, setAmount] = useState(transaction ? String(transaction.amount) : "");
+  const [name, setName] = useState(transaction?.name ?? initialValues.name ?? "");
+  const [amount, setAmount] = useState(transaction ? String(transaction.amount) : initialValues.amount ?? "");
   const [cost, setCost] = useState(transaction?.cost ? String(transaction.cost) : "");
   const [category, setCategory] = useState(transaction?.category ?? categories[initialType][0]);
   const [date, setDate] = useState(transaction?.date ?? toDateInput(new Date()));
@@ -2567,6 +2986,8 @@ function TransactionModal({ transaction, initialValues = {}, onClose, onSave, on
   const [error, setError] = useState("");
   const [isPersonTransfer, setIsPersonTransfer] = useState(transaction?.isPersonTransfer ?? false);
   const [person, setPerson] = useState(transaction?.person ?? "");
+  const [paymentMethod, setPaymentMethod] = useState(transaction?.paymentMethod ?? "");
+  const [reference, setReference] = useState(transaction?.reference ?? "");
   const [goalId, setGoalId] = useState(transaction?.goalId ?? initialValues.goalId ?? "");
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
@@ -2629,6 +3050,9 @@ function TransactionModal({ transaction, initialValues = {}, onClose, onSave, on
         isPersonTransfer: type !== "Investment" && isPersonTransfer,
         person: isPersonTransfer && type !== "Investment" ? person.trim() : "",
         goalId: type === "Investment" ? goalId : "",
+        paymentMethod: paymentMethod.trim(),
+        reference: reference.trim(),
+        recurringExpenseId: transaction?.recurringExpenseId ?? "",
       });
     } finally {
       setIsSaving(false);
@@ -2664,7 +3088,7 @@ function TransactionModal({ transaction, initialValues = {}, onClose, onSave, on
           {type !== "Investment" && (
             <div className="form-label transfer-fields">
               <label className="person-transfer-toggle"><input type="checkbox" checked={isPersonTransfer} onChange={(event) => { setIsPersonTransfer(event.target.checked); setError(""); }} /><span>Person-to-person transfer</span></label>
-              {isPersonTransfer && <label className="person-field">Person<input value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /></label>}
+              {isPersonTransfer && <label className="person-field">Beneficiary<input list="transaction-beneficiaries" value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /><datalist id="transaction-beneficiaries">{beneficiaries.map((beneficiary) => <option key={beneficiary} value={beneficiary} />)}</datalist></label>}
             </div>
           )}
           {type === "Investment" && (
@@ -2673,7 +3097,7 @@ function TransactionModal({ transaction, initialValues = {}, onClose, onSave, on
               {goals.length ? (
                 <select value={goalId} onChange={(event) => setGoalId(event.target.value)}>
                   <option value="">No goal</option>
-                  {goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                  {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
                 </select>
               ) : (
                 <div className="goal-link-prompt">
@@ -2683,6 +3107,10 @@ function TransactionModal({ transaction, initialValues = {}, onClose, onSave, on
               )}
             </div>
           )}
+          <div className="form-row">
+            <label className="form-label">Payment method <span className="optional-label">Optional</span><input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, bank transfer, cash" /></label>
+            <label className="form-label">Transaction reference <span className="optional-label">Optional</span><input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Receipt or confirmation number" /></label>
+          </div>
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or merchant" /></label>
           {error && <div className="form-error">{error}</div>}
           <div className="modal-footer"><span><span className="private-dot" />Saved to your account</span><button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button><button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Saving…" : transaction ? <><Check size={16} /> Save changes</> : <><Plus size={16} /> Save transaction</>}</button></div>

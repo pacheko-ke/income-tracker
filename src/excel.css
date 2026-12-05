@@ -821,6 +821,71 @@ html[data-theme="dark"] .debt-icon.lent { color: #9be8b0; background: #1f3326; }
 html[data-theme="dark"] .debt-status.open { color: #f0d9a8; background: #332b1c; }
 html[data-theme="dark"] .debt-status.settled { color: #a9d8b5; background: #1f3326; }
 
+.goal-recurring-note { margin: 11px 0 0; color: #778279; font-size: 10px; }
+.goal-contribute-button { width: 100%; margin-top: 12px; }
+.archived-goal-card { background: #fafcfb; }
+.goal-recurring-toggle, .recurring-reminder-toggle { margin: 4px 0 13px; }
+.recurring-expense-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 12px; }
+.recurring-expense-card { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; padding: 16px; }
+.recurring-expense-card.due { border-color: #e9c9a0; }
+.recurring-expense-heading { display: flex; width: 100%; align-items: flex-start; gap: 8px; }
+.recurring-expense-heading > div:first-child { min-width: 0; flex: 1; }
+.recurring-expense-heading h2 { overflow: hidden; margin: 0; color: #29372e; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.recurring-expense-heading span { display: block; margin-top: 4px; color: #778279; font-size: 10px; }
+.recurring-expense-amount { margin-top: 18px; color: #29372e; font-size: 19px; font-weight: 600; }
+.recurring-expense-card > p { margin: 7px 0 5px; font-size: 10px; }
+.recurring-due-label { color: #a46128; }
+.recurring-next-label { color: #778279; }
+.recurring-email-hint { margin: 2px 0 12px; color: #568063; font-size: 9px; }
+.recurring-expense-card > .primary-button { width: 100%; margin-top: auto; }
+
+html[data-values-hidden="true"] .summary-amount,
+html[data-values-hidden="true"] .donut-center strong,
+html[data-values-hidden="true"] .amount-cell,
+html[data-values-hidden="true"] .change-pill,
+html[data-values-hidden="true"] .budget-amounts,
+html[data-values-hidden="true"] .budget-card-footer,
+html[data-values-hidden="true"] .budget-progress,
+html[data-values-hidden="true"] .budget-warning-panel p,
+html[data-values-hidden="true"] .goal-amounts,
+html[data-values-hidden="true"] .goal-card-footer strong,
+html[data-values-hidden="true"] .goal-progress,
+html[data-values-hidden="true"] .portfolio-metric > strong,
+html[data-values-hidden="true"] .portfolio-metric > small,
+html[data-values-hidden="true"] .holding-values strong,
+html[data-values-hidden="true"] .holding-return strong,
+html[data-values-hidden="true"] .holding-units,
+html[data-values-hidden="true"] .debt-balance > strong,
+html[data-values-hidden="true"] .debt-interest-outstanding > strong,
+html[data-values-hidden="true"] .debt-details,
+html[data-values-hidden="true"] .debt-progress,
+html[data-values-hidden="true"] .debt-schedule-table td:nth-child(3),
+html[data-values-hidden="true"] .debt-schedule-table td:nth-child(4),
+html[data-values-hidden="true"] .debt-schedule-table td:nth-child(5),
+html[data-values-hidden="true"] .debt-payment-row strong,
+html[data-values-hidden="true"] .debt-payment-row small,
+html[data-values-hidden="true"] .installment-partial,
+html[data-values-hidden="true"] .installment-status-actions,
+html[data-values-hidden="true"] .recurring-expense-amount,
+html[data-values-hidden="true"] .spending-item-top strong,
+html[data-values-hidden="true"] .spending-percent,
+html[data-values-hidden="true"] .analytics-highlight p,
+html[data-values-hidden="true"] .observations-grid p,
+html[data-values-hidden="true"] .insight-copy,
+html[data-values-hidden="true"] .chart-tooltip,
+html[data-values-hidden="true"] .monthly-wrap-slide-value,
+html[data-values-hidden="true"] .monthly-wrap-category-details strong {
+  filter: blur(7px);
+  user-select: none;
+}
+html[data-values-hidden="true"] .trend-chart,
+html[data-values-hidden="true"] .analytics-chart,
+html[data-values-hidden="true"] .donut-wrap,
+html[data-values-hidden="true"] .spending-track {
+  filter: blur(9px);
+  pointer-events: none;
+}
+
 @media (max-width: 600px) {
   .plan-section-heading { align-items: flex-start; }
   .portfolio-summary { grid-template-columns: 1fr; gap: 7px; }
@@ -828,6 +893,7 @@ html[data-theme="dark"] .debt-status.settled { color: #a9d8b5; background: #1f33
   .portfolio-metric > small { grid-column: 2; text-align: right; }
   .goal-grid, .holding-grid { grid-template-columns: minmax(0, 1fr); }
   .debt-grid { grid-template-columns: minmax(0, 1fr); }
+  .recurring-expense-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .monthly-wrap-replay-banner { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: -2px 0 14px; padding: 11px 14px; border: 1px solid #f0d7a4; border-radius: 9px; color: #705229; background: #fff5dc; box-shadow: 0 4px 12px rgba(100,75,35,.07); font-size: 13px; font-weight: 600; }
@@ -1049,3 +1115,14 @@ html[data-theme="dark"] .auth-divider::after { background: #344039; }
   .auth-form .auth-field > input { height: 42px; }
   .auth-switch { margin-top: 13px; }
 }
+
+html[data-theme="dark"] .recurring-expense-card,
+html[data-theme="dark"] .archived-goal-card { background: #171e19; }
+html[data-theme="dark"] .recurring-expense-card.due { border-color: #67522e; }
+html[data-theme="dark"] .recurring-expense-heading h2,
+html[data-theme="dark"] .recurring-expense-amount { color: #e2e8e3; }
+html[data-theme="dark"] .recurring-expense-heading span,
+html[data-theme="dark"] .recurring-next-label,
+html[data-theme="dark"] .goal-recurring-note { color: #aab5ad; }
+html[data-theme="dark"] .recurring-due-label { color: #f0c36b; }
+html[data-theme="dark"] .recurring-email-hint { color: #9be8b0; }
