@@ -25,6 +25,7 @@ test("extracts gross pay, itemized deductions, and period from a payslip", () =>
   assert.equal(result.period.date, "2026-05-31");
   assert.equal(result.entries[0].type, "Income");
   assert.equal(result.entries[0].amount, 35000);
+  assert.equal(result.entries.find((entry) => entry.name.startsWith("ROMESI SACCO LOAN")).debtPaymentCandidate, true);
   assert.deepEqual(result.entries.slice(1).map(({ name, type, category, amount }) => ({
     name: name.split(" · ")[0],
     type,

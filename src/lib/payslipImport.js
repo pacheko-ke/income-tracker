@@ -38,9 +38,11 @@ function getDeductionClassification(label) {
         : "Stocks";
     return { type: "Investment", category };
   }
+  const debtPaymentCandidate = /\b(?:loan|debt|advance|mortgage|helb)\b/i.test(label);
   return {
     type: "Expense",
     category: /(paye|tax|levy|shif|nhif)/i.test(label) ? "Fees & charges" : "Other",
+    debtPaymentCandidate,
   };
 }
 

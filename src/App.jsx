@@ -39,7 +39,7 @@ import {
 } from "lucide-react";
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
-import { getNextUnpaidInstallment } from "./lib/financeReminders.js";
+import { allocateScheduledLoanPayment, getInstallmentForDate, getNextUnpaidInstallment } from "./lib/financeReminders.js";
 import { addRecurrenceDate } from "./lib/recurringExpenses.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
@@ -777,12 +777,46 @@ function App() {
 
   async function handleImportPayslipTransactions(importedTransactions) {
     const results = await Promise.allSettled(importedTransactions.map(async (transaction) => {
-      await saveTransactionRecord(userId, transaction);
-      return transaction;
+      const ledgerTransaction = { ...transaction };
+      const debtPayment = ledgerTransaction.debtPayment;
+      delete ledgerTransaction.debtPayment;
+      delete ledgerTransaction.debtId;
+      delete ledgerTransaction.debtPaymentCandidate;
+      if (!debtPayment) {
+        await saveTransactionRecord(userId, ledgerTransaction);
+        return { entryId: transaction.id, transaction: ledgerTransaction };
+      }
+
+      const debt = debts.find((item) => item.id === debtPayment.debtId);
+      if (!debt || debt.direction !== "Borrowed") throw new Error("The selected borrowed loan could not be found.");
+      const interestTransactionId = await recordDebtPaymentRecord(debtPayment);
+      const interestTransaction = debtPayment.interestAmount > 0 ? {
+        id: interestTransactionId,
+        debtPaymentId: debtPayment.id,
+        name: `Interest: ${debt.name}`,
+        category: "Interest",
+        type: "Expense",
+        amount: debtPayment.interestAmount,
+        cost: 0,
+        date: debtPayment.date,
+        note: debtPayment.note,
+        isPersonTransfer: false,
+        person: "",
+        goalId: "",
+        paymentMethod: debtPayment.paymentMethod,
+        reference: debtPayment.reference,
+      } : null;
+      return { entryId: transaction.id, debtPayment, interestTransaction };
     }));
-    const savedTransactions = results
+    const savedRecords = results
       .filter((result) => result.status === "fulfilled")
       .map((result) => result.value);
+    const savedTransactions = savedRecords.flatMap((record) =>
+      record.transaction ? [record.transaction] : record.interestTransaction ? [record.interestTransaction] : [],
+    );
+    const savedDebtPayments = savedRecords
+      .map((record) => record.debtPayment)
+      .filter(Boolean);
     const failures = results
       .map((result, index) => result.status === "rejected"
         ? { id: importedTransactions[index].id, message: result.reason?.message || "Unable to save this entry." }
@@ -792,13 +826,19 @@ function App() {
     if (savedTransactions.length) {
       setTransactions((current) => [...savedTransactions, ...current]);
     }
+    if (savedDebtPayments.length) {
+      setDebts((current) => current.map((debt) => {
+        const payments = savedDebtPayments.filter((payment) => payment.debtId === debt.id);
+        return payments.length ? { ...debt, payments: [...payments, ...(debt.payments ?? [])] } : debt;
+      }));
+    }
     if (failures.length) {
-      showToast(`Saved ${savedTransactions.length}; ${failures.length} payslip ${failures.length === 1 ? "entry needs" : "entries need"} attention.`, "warning");
+      showToast(`Saved ${savedRecords.length}; ${failures.length} payslip ${failures.length === 1 ? "entry needs" : "entries need"} attention.`, "warning");
     } else {
       setPayslipImportOpen(false);
-      showToast(`Imported ${savedTransactions.length} payslip ${savedTransactions.length === 1 ? "entry" : "entries"}.`);
+      showToast(`Imported ${savedRecords.length} payslip ${savedRecords.length === 1 ? "entry" : "entries"}.`);
     }
-    return { savedIds: savedTransactions.map((transaction) => transaction.id), failures };
+    return { savedIds: savedRecords.map((record) => record.entryId), failures };
   }
 
   async function handleSaveRecurringExpense(expense) {
@@ -1348,7 +1388,7 @@ function App() {
       </main>
 
       {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} beneficiaries={[...new Set(transactions.filter((item) => item.isPersonTransfer && item.person?.trim()).map((item) => item.person.trim()))]} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
-      {payslipImportOpen && <PayslipImportModal categories={categoryOptions} goals={goals} transactions={transactions} onClose={() => setPayslipImportOpen(false)} onCreateGoal={() => setGoalModal({})} onRead={readPayslipPdf} onSave={handleImportPayslipTransactions} currency={currency} />}
+      {payslipImportOpen && <PayslipImportModal categories={categoryOptions} debts={debts} goals={goals} transactions={transactions} onClose={() => setPayslipImportOpen(false)} onCreateGoal={() => setGoalModal({})} onRead={readPayslipPdf} onSave={handleImportPayslipTransactions} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} onAddCategory={addCategory} />}
@@ -3010,7 +3050,7 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
   );
 }
 
-function PayslipImportModal({ categories, goals, transactions, onClose, onCreateGoal, onRead, onSave, currency }) {
+function PayslipImportModal({ categories, debts, goals, transactions, onClose, onCreateGoal, onRead, onSave, currency }) {
   const fileInput = useRef(null);
   const [fileName, setFileName] = useState("");
   const [period, setPeriod] = useState("");
@@ -3021,13 +3061,44 @@ function PayslipImportModal({ categories, goals, transactions, onClose, onCreate
   const [isReading, setIsReading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  function getLoanPaymentPreview(entry) {
+    const debt = debts.find((item) => item.id === entry.debtId && item.direction === "Borrowed");
+    if (!debt) return { error: "Select an existing borrowed loan, or import this deduction as an expense." };
+
+    const allocation = allocateScheduledLoanPayment(debt, entry.date, Number(entry.amount));
+    if (allocation.error) return allocation;
+
+    return {
+      ...allocation,
+      payment: {
+        id: entry.id,
+        debtId: debt.id,
+        installmentNumber: allocation.installment.installmentNumber,
+        principalAmount: allocation.principalAmount,
+        interestAmount: allocation.interestAmount,
+        paymentCost: 0,
+        paymentMethod: "Payroll deduction",
+        reference: entry.note,
+        date: entry.date,
+        note: entry.note,
+      },
+    };
+  }
+
   function isDuplicate(entry) {
-    return transactions.some((transaction) =>
+    const transactionDuplicate = transactions.some((transaction) =>
       transaction.date === entry.date
       && transaction.type === entry.type
       && transaction.name.trim().toLowerCase() === entry.name.trim().toLowerCase()
       && Number(transaction.amount) === Number(entry.amount),
     );
+    if (transactionDuplicate) return true;
+    const debt = debts.find((item) => item.id === entry.debtId);
+    const installment = debt ? getInstallmentForDate(debt, entry.date) : null;
+    return Boolean(installment && debt.payments?.some((payment) =>
+      payment.installmentNumber === installment.installmentNumber
+      && payment.date?.slice(0, 7) === entry.date.slice(0, 7),
+    ));
   }
 
   async function selectFile(event) {
@@ -3081,6 +3152,11 @@ function PayslipImportModal({ categories, goals, transactions, onClose, onCreate
       setError("Check that each selected entry has a name, date, valid amount, and category.");
       return;
     }
+    const invalidLoanPayment = selectedEntries.find((entry) => entry.debtId && getLoanPaymentPreview(entry).error);
+    if (invalidLoanPayment) {
+      setError(getLoanPaymentPreview(invalidLoanPayment).error);
+      return;
+    }
 
     setError("");
     setIsSaving(true);
@@ -3100,6 +3176,7 @@ function PayslipImportModal({ categories, goals, transactions, onClose, onCreate
           recurringExpenseId: "",
           paymentMethod: "",
           reference: "",
+          debtPayment: entry.debtId ? getLoanPaymentPreview(entry).payment : null,
         };
       });
       const result = await onSave(transactionsToSave);
@@ -3146,27 +3223,34 @@ function PayslipImportModal({ categories, goals, transactions, onClose, onCreate
                 {entries.map((entry) => {
                   const duplicate = isDuplicate(entry);
                   const entryError = failures[entry.id];
+                  const loanPaymentPreview = entry.debtId ? getLoanPaymentPreview(entry) : null;
+                  const isMappedLoan = entry.debtPaymentCandidate && entry.type === "Expense" && entry.debtId;
                   return (
                     <fieldset className="payslip-entry" key={entry.id}>
                       <legend className="sr-only">{entry.name}</legend>
                       <div className="payslip-entry-heading">
                         <label className="payslip-entry-select">
                           <input type="checkbox" checked={entry.selected} onChange={(event) => updateEntry(entry.id, { selected: event.target.checked })} />
-                          <span>{entry.type} {duplicate && <small>Possible duplicate</small>}</span>
+                          <span>{isMappedLoan ? "Loan payment" : entry.debtPaymentCandidate ? "Loan deduction" : entry.type} {duplicate && <small>Possible duplicate</small>}</span>
                         </label>
                         <span>{formatCurrency(Number(entry.amount) || 0, currency)}</span>
                       </div>
                       <div className="payslip-entry-fields">
                         <label className="form-label">Name<input value={entry.name} onChange={(event) => updateEntry(entry.id, { name: event.target.value })} /></label>
-                        <label className="form-label">Type<select value={entry.type} onChange={(event) => {
-                          const type = event.target.value;
-                          updateEntry(entry.id, {
-                            type,
-                            category: categories[type][0],
-                            goalId: type === "Investment" ? entry.goalId ?? "" : "",
-                          });
-                        }}>{["Income", "Expense", "Investment"].map((type) => <option key={type}>{type}</option>)}</select></label>
-                        <label className="form-label">Category<select value={entry.category} onChange={(event) => updateEntry(entry.id, { category: event.target.value })}>{categories[entry.type].map((category) => <option key={category}>{category}</option>)}</select></label>
+                        {isMappedLoan ? (
+                          <div className="form-label"><span>Type</span><strong>Loan payment</strong></div>
+                        ) : (
+                          <label className="form-label">Type<select value={entry.type} onChange={(event) => {
+                            const type = event.target.value;
+                            updateEntry(entry.id, {
+                              type,
+                              category: categories[type][0],
+                              goalId: type === "Investment" ? entry.goalId ?? "" : "",
+                              debtId: type === "Expense" ? entry.debtId ?? "" : "",
+                            });
+                          }}>{["Income", "Expense", "Investment"].map((type) => <option key={type}>{type}</option>)}</select></label>
+                        )}
+                        {!isMappedLoan && <label className="form-label">Category<select value={entry.category} onChange={(event) => updateEntry(entry.id, { category: event.target.value })}>{categories[entry.type].map((category) => <option key={category}>{category}</option>)}</select></label>}
                         {entry.type === "Investment" && (
                           <div className="form-label">
                             <span>Count as a contribution to</span>
@@ -3183,9 +3267,30 @@ function PayslipImportModal({ categories, goals, transactions, onClose, onCreate
                             )}
                           </div>
                         )}
+                        {entry.debtPaymentCandidate && entry.type === "Expense" && (
+                          <label className="form-label">Match existing loan
+                            <select aria-label="Match existing loan" value={entry.debtId ?? ""} onChange={(event) => {
+                              const debtId = event.target.value;
+                              const candidate = { ...entry, debtId };
+                              updateEntry(entry.id, { debtId, selected: debtId && isDuplicate(candidate) ? false : entry.selected });
+                            }}>
+                              <option value="">Import as regular expense</option>
+                              {debts.filter((debt) => debt.direction === "Borrowed").map((debt) => (
+                                <option key={debt.id} value={debt.id}>{debt.name} · {debt.counterparty}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                         <label className="form-label">Amount<input type="number" min="0.01" step="0.01" value={entry.amount} onChange={(event) => updateEntry(entry.id, { amount: event.target.value })} /></label>
                         <label className="form-label">Date<input type="date" value={entry.date} onChange={(event) => updateEntry(entry.id, { date: event.target.value })} required /></label>
                       </div>
+                      {entry.debtPaymentCandidate && entry.type === "Expense" && entry.debtId && (
+                        <div className={`payslip-loan-preview ${loanPaymentPreview?.error || Math.abs(loanPaymentPreview?.scheduledDifference ?? 0) > 0.01 ? "warning" : ""}`}>
+                          {loanPaymentPreview?.error
+                            ? loanPaymentPreview.error
+                            : `Installment ${loanPaymentPreview.installment.installmentNumber}: ${formatCurrency(loanPaymentPreview.interestAmount, currency)} interest + ${formatCurrency(loanPaymentPreview.principalAmount, currency)} principal. ${Math.abs(loanPaymentPreview.scheduledDifference) > 0.01 ? `Payslip amount differs from scheduled payment by ${formatCurrency(Math.abs(loanPaymentPreview.scheduledDifference), currency)}; scheduled interest is applied first.` : "Matches the scheduled payment."}`}
+                        </div>
+                      )}
                       {entryError && <div className="form-error payslip-entry-error" role="alert">{entryError}</div>}
                     </fieldset>
                   );

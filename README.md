@@ -27,6 +27,8 @@ Do not put a Supabase `service_role` key in this frontend or in any `VITE_` vari
 
 On the **Transactions** sheet, choose **Import payslip** and select a text-based PDF. Ledgerly extracts the pay period, gross pay, net pay, and itemized deductions in your browser; the PDF is not uploaded. Gross pay is suggested as salary income. Deductions are suggested as expenses or investments based on their labels, and possible duplicate entries start unchecked. Review and edit the suggested names, types, categories, amounts, and dates before importing.
 
+Loan and salary-advance deductions can be matched to an existing borrowed loan. Ledgerly records them against that month's scheduled installment instead of as a regular expense, applying scheduled interest first and the remainder to principal. A matching installment and repayment schedule are required; otherwise, import the deduction as an expense.
+
 Scanned/image-only PDFs are not supported because they need OCR. The importer supports PDFs up to 10 MB and 10 pages, and requires gross pay, total deductions, net pay, and a month/year in the payslip.
 
 ## Debts and lending

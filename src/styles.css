@@ -221,6 +221,8 @@ h1, h2, p { margin-top: 0; }
 .payslip-entry-fields { display: grid; grid-template-columns: minmax(140px, 1.5fr) repeat(5, minmax(90px, 1fr)); gap: 9px; }
 .payslip-entry-fields .form-label { min-width: 0; margin-bottom: 9px; }
 .payslip-entry-fields .form-label > input, .payslip-entry-fields .form-label > select { height: 34px; padding: 0 7px; font-size: 9.5px; }
+.payslip-loan-preview { margin: -1px 0 9px; padding: 8px 9px; border: 1px solid #e4eee6; border-radius: 6px; color: #58715e; background: #f2f7f3; font-size: 9px; line-height: 1.45; }
+.payslip-loan-preview.warning { border-color: #f0dfc8; color: #8c6841; background: #fcf7ef; }
 .payslip-error { margin: 8px 0; }
 .payslip-entry-error { margin: -1px 0 9px; }
 .payslip-message { margin: 8px 0; }
