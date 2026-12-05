@@ -823,13 +823,6 @@ html[data-theme="dark"] .debt-status.settled { color: #a9d8b5; background: #1f33
 .goal-recurring-note { margin: 11px 0 0; color: #778279; font-size: 10px; }
 .goal-contribute-button { width: 100%; margin-top: 12px; }
 .goal-convert-button { width: 100%; margin-top: 8px; }
-.regular-savings-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; }
-.regular-savings-total > div { display: grid; gap: 4px; }
-.regular-savings-total > div > span, .regular-savings-total > small { color: #778279; font-size: 10px; }
-.regular-savings-total > div > strong { color: #29372e; font-size: 20px; font-weight: 600; }
-html[data-theme="dark"] .regular-savings-total > div > span,
-html[data-theme="dark"] .regular-savings-total > small { color: #b6c2b9; }
-html[data-theme="dark"] .regular-savings-total > div > strong { color: #edf3ef; }
 .archived-goal-card { background: #fafcfb; }
 .goal-recurring-toggle, .recurring-reminder-toggle { margin: 4px 0 13px; }
 .recurring-expense-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 12px; }

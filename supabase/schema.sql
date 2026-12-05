@@ -12,8 +12,12 @@ create table if not exists public.goals (
   contribution_amount numeric(14, 2) check (contribution_amount is null or contribution_amount > 0),
   contribution_frequency text not null default 'monthly' check (contribution_frequency in ('weekly', 'monthly', 'yearly')),
   archived boolean not null default false,
+  is_regular_savings boolean not null default false,
   unique (id, user_id)
 );
+
+alter table public.goals
+  add column if not exists is_regular_savings boolean not null default false;
 
 create table if not exists public.transactions (
   id uuid primary key,
@@ -305,6 +309,8 @@ grant select, insert, update, delete on public.custom_categories to authenticate
 
 drop function if exists public.save_goal(uuid, text, numeric, uuid[]);
 drop function if exists public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text);
+drop function if exists public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean);
+drop function if exists public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean, boolean);
 create or replace function public.save_goal(
   p_id uuid,
   p_name text,
@@ -313,7 +319,8 @@ create or replace function public.save_goal(
   p_recurring_contribution boolean,
   p_contribution_amount numeric,
   p_contribution_frequency text,
-  p_archived boolean
+  p_archived boolean,
+  p_is_regular_savings boolean
 )
 returns void
 language plpgsql
@@ -332,12 +339,12 @@ begin
   end if;
 
   insert into public.goals (
-    id, user_id, name, target, recurring_contribution, contribution_amount, contribution_frequency, archived
+    id, user_id, name, target, recurring_contribution, contribution_amount, contribution_frequency, archived, is_regular_savings
   )
   values (
     p_id, auth.uid(), p_name, p_target, p_recurring_contribution,
     case when p_recurring_contribution then p_contribution_amount else null end,
-    p_contribution_frequency, p_archived
+    p_contribution_frequency, p_archived, p_is_regular_savings
   )
   on conflict (id) do update
     set name = excluded.name,
@@ -345,7 +352,8 @@ begin
         recurring_contribution = excluded.recurring_contribution,
         contribution_amount = excluded.contribution_amount,
         contribution_frequency = excluded.contribution_frequency,
-        archived = excluded.archived
+        archived = excluded.archived,
+        is_regular_savings = excluded.is_regular_savings
     where public.goals.user_id = auth.uid();
 
   if not exists (
@@ -369,8 +377,8 @@ begin
 end;
 $$;
 
-revoke all on function public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean) from public;
-grant execute on function public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean) to authenticated;
+revoke all on function public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean, boolean) from public;
+grant execute on function public.save_goal(uuid, text, numeric, uuid[], boolean, numeric, text, boolean, boolean) to authenticated;
 
 drop function if exists public.save_debt(uuid, text, text, text, numeric, numeric, date, numeric, date, integer, text, text);
 drop function if exists public.save_debt(uuid, text, text, text, text, numeric, numeric, date, numeric, date, integer, text, text);

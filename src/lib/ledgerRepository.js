@@ -84,6 +84,7 @@ export async function loadLedger(userId) {
       contributionAmount: row.contribution_amount === null || row.contribution_amount === undefined ? null : Number(row.contribution_amount),
       contributionFrequency: row.contribution_frequency ?? "monthly",
       archived: row.archived ?? false,
+      isRegularSavings: row.is_regular_savings ?? false,
       transactionIds: transactionRows.filter((transaction) => transaction.goal_id === row.id).map((transaction) => transaction.id),
     })),
     holdings: holdingRows.map((row) => ({
@@ -172,6 +173,7 @@ export async function saveGoal(goal) {
     p_contribution_amount: goal.recurringContribution ? goal.contributionAmount : null,
     p_contribution_frequency: goal.contributionFrequency ?? "monthly",
     p_archived: goal.archived ?? false,
+    p_is_regular_savings: goal.isRegularSavings ?? false,
   }));
 }
 

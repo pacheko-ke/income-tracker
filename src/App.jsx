@@ -618,7 +618,7 @@ function App() {
   const financeReminders = useMemo(() => {
     const reminders = [];
     goalSummaries.forEach((goal) => {
-      if (goal.archived) return;
+      if (goal.archived || goal.isRegularSavings) return;
       const contributedThisMonth = transactions.some((transaction) =>
         transaction.type === "Investment"
         && transaction.date.startsWith(reminderMonthKey)
@@ -980,19 +980,20 @@ function App() {
 
   async function handleMoveGoalToRegularSavings(goal) {
     const confirmed = window.confirm(
-      `Move "${goal.name}" to regular savings? This removes the goal and its settings, but keeps its contributions under Regular savings (no goal).`,
+      `Move "${goal.name}" to regular savings? Its target and recurring reminder will be removed, and its contributions will stay grouped in a regular savings card.`,
     );
     if (!confirmed) return;
 
-    const linkedTransactionIds = new Set(goal.transactionIds ?? []);
+    const updatedGoal = {
+      ...goal,
+      recurringContribution: false,
+      contributionAmount: null,
+      archived: false,
+      isRegularSavings: true,
+    };
     try {
-      await deleteGoalRecord(userId, goal.id);
-      setGoals((current) => current.filter((item) => item.id !== goal.id));
-      setTransactions((current) => current.map((transaction) =>
-        transaction.goalId === goal.id || linkedTransactionIds.has(transaction.id)
-          ? { ...transaction, goalId: "" }
-          : transaction,
-      ));
+      await saveGoalRecord(updatedGoal);
+      setGoals((current) => current.map((item) => item.id === goal.id ? updatedGoal : item));
       showToast(`Moved "${goal.name}" to regular savings`);
     } catch (error) {
       showOperationError("Could not move goal to regular savings", error);
@@ -1397,6 +1398,11 @@ function App() {
                 goalId: goal.id,
                 name: `Contribution: ${goal.name}`,
                 amount: goal.recurringContribution ? String(goal.contributionAmount) : "",
+              })}
+              onContributeRegularSaving={(saving) => openAddTransaction({
+                type: "Investment",
+                goalId: saving.id,
+                name: `Contribution: ${saving.name}`,
               })}
               onAddRegularSaving={() => openAddTransaction({ type: "Investment", category: "Retirement" })}
               onAddHolding={() => setHoldingModal({})}
@@ -2156,13 +2162,13 @@ function NotificationPanel({ reminders, onClose, onDismiss, onAction }) {
   );
 }
 
-function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onMoveGoalToRegularSavings, onArchiveGoal, onContributeGoal, onAddRegularSaving, onAddHolding, onEditHolding, onDeleteHolding }) {
+function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onMoveGoalToRegularSavings, onArchiveGoal, onContributeGoal, onContributeRegularSaving, onAddRegularSaving, onAddHolding, onEditHolding, onDeleteHolding }) {
   const gain = portfolioSummary.currentValue - portfolioSummary.costBasis;
   const returnPercent = portfolioSummary.costBasis ? (gain / portfolioSummary.costBasis) * 100 : 0;
-  const regularSavingsTotal = regularSavings.reduce((sum, transaction) => sum + transaction.amount, 0);
-  const activeGoals = goals.filter((goal) => !goal.archived)
+  const regularSavingsGoals = goals.filter((goal) => goal.isRegularSavings);
+  const activeGoals = goals.filter((goal) => !goal.archived && !goal.isRegularSavings)
     .sort((a, b) => (b.current / b.target) - (a.current / a.target));
-  const archivedGoals = goals.filter((goal) => goal.archived);
+  const archivedGoals = goals.filter((goal) => goal.archived && !goal.isRegularSavings);
 
   return (
     <>
@@ -2217,19 +2223,38 @@ function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency
 
       <section className="plan-section">
         <div className="plan-section-heading">
-          <div><h2>Regular savings (no goal)</h2><p>Contributions kept outside a goal, such as NSSF.</p></div>
+          <div><h2>Regular savings</h2><p>Each card shows the combined contributions for that saving, not individual transactions.</p></div>
           <button className="secondary-button" onClick={onAddRegularSaving}><Plus size={14} /> Add regular saving</button>
         </div>
-        {regularSavings.length ? (
-          <div className="panel regular-savings-total">
-            <div><span>Total recorded contributions</span><strong>{formatCurrency(regularSavingsTotal, currency)}</strong></div>
-            <small>{regularSavings.length} {regularSavings.length === 1 ? "contribution" : "contributions"}</small>
+        {regularSavingsGoals.length || regularSavings.length ? (
+          <div className="goal-grid">
+            {regularSavingsGoals.map((saving) => (
+              <article className="panel goal-card regular-saving-card" key={saving.id}>
+                <div className="goal-card-heading">
+                  <div className="goal-name"><h3>{saving.name}</h3><span>Regular savings</span></div>
+                </div>
+                <div className="goal-amounts"><strong>{formatCurrency(saving.current, currency)}</strong><span>saved</span></div>
+                <p className="goal-recurring-note">{saving.transactionIds.length} {saving.transactionIds.length === 1 ? "contribution" : "contributions"}</p>
+                <button type="button" className="secondary-button goal-contribute-button" onClick={() => onContributeRegularSaving(saving)}>
+                  Add contribution
+                </button>
+              </article>
+            ))}
+            {regularSavings.length > 0 && (
+              <article className="panel goal-card regular-saving-card">
+                <div className="goal-card-heading">
+                  <div className="goal-name"><h3>General savings</h3><span>Not linked to a goal</span></div>
+                </div>
+                <div className="goal-amounts"><strong>{formatCurrency(regularSavings.reduce((sum, transaction) => sum + transaction.amount, 0), currency)}</strong><span>saved</span></div>
+                <p className="goal-recurring-note">{regularSavings.length} {regularSavings.length === 1 ? "contribution" : "contributions"}</p>
+              </article>
+            )}
           </div>
         ) : (
           <div className="panel planning-empty">
             <div className="empty-chart-icon"><Wallet size={20} /></div>
             <strong>No regular savings yet</strong>
-            <span>Add an Investment and leave its goal set to No goal to keep it here.</span>
+            <span>Add an Investment and leave its goal set to No goal, or move an existing goal here.</span>
           </div>
         )}
       </section>
@@ -3308,12 +3333,21 @@ function PayslipImportModal({ categories, debts, goals, transactions, onClose, o
                         {!isMappedLoan && <label className="form-label">Category<select value={entry.category} onChange={(event) => updateEntry(entry.id, { category: event.target.value })}>{categories[entry.type].map((category) => <option key={category}>{category}</option>)}</select></label>}
                         {entry.type === "Investment" && (
                           <div className="form-label">
-                            <span>Count as a contribution to a goal (optional)</span>
-                            <select aria-label="Count as a contribution to a goal (optional)" value={entry.goalId ?? ""} onChange={(event) => updateEntry(entry.id, { goalId: event.target.value })}>
+                            <span>Count toward a goal or regular saving (optional)</span>
+                            <select aria-label="Count toward a goal or regular saving (optional)" value={entry.goalId ?? ""} onChange={(event) => updateEntry(entry.id, { goalId: event.target.value })}>
                               <option value="">No goal (regular savings)</option>
-                              {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                              {goals.some((goal) => !goal.archived && !goal.isRegularSavings) && (
+                                <optgroup label="Goals">
+                                  {goals.filter((goal) => !goal.archived && !goal.isRegularSavings).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                                </optgroup>
+                              )}
+                              {goals.some((goal) => goal.isRegularSavings) && (
+                                <optgroup label="Regular savings">
+                                  {goals.filter((goal) => goal.isRegularSavings).map((saving) => <option key={saving.id} value={saving.id}>{saving.name}</option>)}
+                                </optgroup>
+                              )}
                             </select>
-                            {!goals.some((goal) => !goal.archived) && (
+                            {!goals.some((goal) => !goal.archived && !goal.isRegularSavings) && (
                               <div className="goal-link-prompt">
                                 <span>No goal needed for a regular saving, such as NSSF.</span>
                                 <button type="button" className="add-category-button" onClick={onCreateGoal}>Create a goal</button>
@@ -3482,12 +3516,21 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
           )}
           {type === "Investment" && (
             <div className="form-label">
-              <span>Count as a contribution to a goal (optional)</span>
-              <select aria-label="Count as a contribution to a goal (optional)" value={goalId} onChange={(event) => setGoalId(event.target.value)}>
+              <span>Count toward a goal or regular saving (optional)</span>
+              <select aria-label="Count toward a goal or regular saving (optional)" value={goalId} onChange={(event) => setGoalId(event.target.value)}>
                 <option value="">No goal (regular savings)</option>
-                {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                {goals.some((goal) => !goal.archived && !goal.isRegularSavings) && (
+                  <optgroup label="Goals">
+                    {goals.filter((goal) => !goal.archived && !goal.isRegularSavings).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                  </optgroup>
+                )}
+                {goals.some((goal) => goal.isRegularSavings) && (
+                  <optgroup label="Regular savings">
+                    {goals.filter((goal) => goal.isRegularSavings).map((saving) => <option key={saving.id} value={saving.id}>{saving.name}</option>)}
+                  </optgroup>
+                )}
               </select>
-              {!goals.some((goal) => !goal.archived) && (
+              {!goals.some((goal) => !goal.archived && !goal.isRegularSavings) && (
                 <div className="goal-link-prompt">
                   <span>No goal needed for a regular saving, such as NSSF.</span>
                   <button type="button" className="add-category-button" onClick={onCreateGoal}>Create a goal</button>
