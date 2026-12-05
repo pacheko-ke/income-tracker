@@ -478,6 +478,11 @@ function App() {
       && (goal.transactionIds.includes(transaction.id) || transaction.goalId === goal.id),
     ),
   );
+  const regularSavingsTransactions = transactions.filter((transaction) =>
+    transaction.type === "Investment"
+    && !transaction.goalId
+    && !goals.some((goal) => goal.transactionIds.includes(transaction.id)),
+  );
 
   const monthlyWrapPeriod = getPreviousMonthPeriod();
   const monthlyWrapSummary = useMemo(
@@ -1357,6 +1362,7 @@ function App() {
               goals={goalSummaries}
               holdings={holdings}
               portfolioSummary={portfolioSummary}
+              regularSavings={regularSavingsTransactions}
               currency={currency}
               investmentCategories={categoryOptions.Investment}
               availableTransactions={eligibleGoalTransactions}
@@ -1370,6 +1376,8 @@ function App() {
                 name: `Contribution: ${goal.name}`,
                 amount: goal.recurringContribution ? String(goal.contributionAmount) : "",
               })}
+              onAddRegularSaving={() => openAddTransaction({ type: "Investment", category: "Retirement" })}
+              onEditTransaction={openEditTransaction}
               onAddHolding={() => setHoldingModal({})}
               onEditHolding={setHoldingModal}
               onDeleteHolding={handleDeleteHolding}
@@ -2127,9 +2135,10 @@ function NotificationPanel({ reminders, onClose, onDismiss, onAction }) {
   );
 }
 
-function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onArchiveGoal, onContributeGoal, onAddHolding, onEditHolding, onDeleteHolding }) {
+function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onArchiveGoal, onContributeGoal, onAddRegularSaving, onEditTransaction, onAddHolding, onEditHolding, onDeleteHolding }) {
   const gain = portfolioSummary.currentValue - portfolioSummary.costBasis;
   const returnPercent = portfolioSummary.costBasis ? (gain / portfolioSummary.costBasis) * 100 : 0;
+  const regularSavingsTotal = regularSavings.reduce((sum, transaction) => sum + transaction.amount, 0);
   const activeGoals = goals.filter((goal) => !goal.archived)
     .sort((a, b) => (b.current / b.target) - (a.current / a.target));
   const archivedGoals = goals.filter((goal) => goal.archived);
@@ -2178,6 +2187,24 @@ function GoalsPage({ goals, holdings, portfolioSummary, currency, investmentCate
             <div className="empty-chart-icon"><Sparkles size={20} /></div>
             <strong>No savings goals yet</strong>
             <span>Create a goal and link eligible investment transactions to build progress.</span>
+          </div>
+        )}
+      </section>
+
+      <section className="plan-section">
+        <div className="plan-section-heading">
+          <div><h2>Regular savings (no goal)</h2><p>Contributions kept outside a goal, such as NSSF · {formatCurrency(regularSavingsTotal, currency)} total</p></div>
+          <button className="secondary-button" onClick={onAddRegularSaving}><Plus size={14} /> Add regular saving</button>
+        </div>
+        {regularSavings.length ? (
+          <div className="panel transactions-panel regular-savings-panel">
+            <TransactionTable transactions={regularSavings} currency={currency} onEdit={onEditTransaction} />
+          </div>
+        ) : (
+          <div className="panel planning-empty">
+            <div className="empty-chart-icon"><Wallet size={20} /></div>
+            <strong>No regular savings yet</strong>
+            <span>Add an Investment and leave its goal set to No goal to keep it here.</span>
           </div>
         )}
       </section>
@@ -3314,7 +3341,7 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
   const [name, setName] = useState(transaction?.name ?? initialValues.name ?? "");
   const [amount, setAmount] = useState(transaction ? String(transaction.amount) : initialValues.amount ?? "");
   const [cost, setCost] = useState(transaction?.cost ? String(transaction.cost) : "");
-  const [category, setCategory] = useState(transaction?.category ?? categories[initialType][0]);
+  const [category, setCategory] = useState(transaction?.category ?? initialValues.category ?? categories[initialType][0]);
   const [date, setDate] = useState(transaction?.date ?? toDateInput(new Date()));
   const [note, setNote] = useState(transaction?.note ?? "");
   const [error, setError] = useState("");
