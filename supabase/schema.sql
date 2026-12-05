@@ -206,8 +206,19 @@ create policy "Users manage their own profile"
   with check (auth.uid() = user_id);
 
 drop policy if exists "Users manage their own goals" on public.goals;
-create policy "Users manage their own goals"
-  on public.goals for all to authenticated
+drop policy if exists "Users read their own goals" on public.goals;
+create policy "Users read their own goals"
+  on public.goals for select to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "Users create their own goals" on public.goals;
+create policy "Users create their own goals"
+  on public.goals for insert to authenticated
+  with check (auth.uid() = user_id);
+
+drop policy if exists "Users update their own goals" on public.goals;
+create policy "Users update their own goals"
+  on public.goals for update to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
@@ -298,7 +309,7 @@ create policy "Users manage their own categories"
 
 grant select, insert, update, delete on public.profiles to authenticated;
 grant select, insert, update on public.goals to authenticated;
-revoke delete on public.goals from authenticated;
+revoke delete on public.goals from public, anon, authenticated;
 grant select, insert, update, delete on public.recurring_expenses to authenticated;
 revoke delete on public.transactions from authenticated;
 grant select, insert, update on public.transactions to authenticated;
