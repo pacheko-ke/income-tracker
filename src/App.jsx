@@ -2422,6 +2422,7 @@ function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
           <span>Outstanding principal</span>
           <strong>{formatCurrency(outstanding, currency)}</strong>
         </div>
+        <div className="debt-progress-label"><span>Principal cleared</span><strong>{Math.round(percentPaid)}% cleared</strong></div>
         <div className="debt-progress" role="progressbar" aria-label={`${debt.name} principal repaid`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percentPaid)}>
           <span style={{ width: `${percentPaid}%` }} />
         </div>
