@@ -978,6 +978,27 @@ function App() {
     }
   }
 
+  async function handleMoveGoalToRegularSavings(goal) {
+    const confirmed = window.confirm(
+      `Move "${goal.name}" to regular savings? This removes the goal and its settings, but keeps its contributions under Regular savings (no goal).`,
+    );
+    if (!confirmed) return;
+
+    const linkedTransactionIds = new Set(goal.transactionIds ?? []);
+    try {
+      await deleteGoalRecord(userId, goal.id);
+      setGoals((current) => current.filter((item) => item.id !== goal.id));
+      setTransactions((current) => current.map((transaction) =>
+        transaction.goalId === goal.id || linkedTransactionIds.has(transaction.id)
+          ? { ...transaction, goalId: "" }
+          : transaction,
+      ));
+      showToast(`Moved "${goal.name}" to regular savings`);
+    } catch (error) {
+      showOperationError("Could not move goal to regular savings", error);
+    }
+  }
+
   async function handleArchiveGoal(goal, archived) {
     const updatedGoal = { ...goal, archived };
     try {
@@ -1369,6 +1390,7 @@ function App() {
               onAddGoal={() => setGoalModal({})}
               onEditGoal={setGoalModal}
               onDeleteGoal={handleDeleteGoal}
+              onMoveGoalToRegularSavings={handleMoveGoalToRegularSavings}
               onArchiveGoal={handleArchiveGoal}
               onContributeGoal={(goal) => openAddTransaction({
                 type: "Investment",
@@ -1377,7 +1399,6 @@ function App() {
                 amount: goal.recurringContribution ? String(goal.contributionAmount) : "",
               })}
               onAddRegularSaving={() => openAddTransaction({ type: "Investment", category: "Retirement" })}
-              onEditTransaction={openEditTransaction}
               onAddHolding={() => setHoldingModal({})}
               onEditHolding={setHoldingModal}
               onDeleteHolding={handleDeleteHolding}
@@ -2135,7 +2156,7 @@ function NotificationPanel({ reminders, onClose, onDismiss, onAction }) {
   );
 }
 
-function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onArchiveGoal, onContributeGoal, onAddRegularSaving, onEditTransaction, onAddHolding, onEditHolding, onDeleteHolding }) {
+function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onMoveGoalToRegularSavings, onArchiveGoal, onContributeGoal, onAddRegularSaving, onAddHolding, onEditHolding, onDeleteHolding }) {
   const gain = portfolioSummary.currentValue - portfolioSummary.costBasis;
   const returnPercent = portfolioSummary.costBasis ? (gain / portfolioSummary.costBasis) * 100 : 0;
   const regularSavingsTotal = regularSavings.reduce((sum, transaction) => sum + transaction.amount, 0);
@@ -2178,6 +2199,9 @@ function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency
                   <button type="button" className="secondary-button goal-contribute-button" onClick={() => onContributeGoal(goal)} disabled={complete}>
                     {goal.recurringContribution ? "Record contribution" : "Contribute"}
                   </button>
+                  <button type="button" className="secondary-button goal-convert-button" onClick={() => onMoveGoalToRegularSavings(goal)}>
+                    Move to regular savings
+                  </button>
                 </article>
               );
             })}
@@ -2193,12 +2217,13 @@ function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency
 
       <section className="plan-section">
         <div className="plan-section-heading">
-          <div><h2>Regular savings (no goal)</h2><p>Contributions kept outside a goal, such as NSSF · {formatCurrency(regularSavingsTotal, currency)} total</p></div>
+          <div><h2>Regular savings (no goal)</h2><p>Contributions kept outside a goal, such as NSSF.</p></div>
           <button className="secondary-button" onClick={onAddRegularSaving}><Plus size={14} /> Add regular saving</button>
         </div>
         {regularSavings.length ? (
-          <div className="panel transactions-panel regular-savings-panel">
-            <TransactionTable transactions={regularSavings} currency={currency} onEdit={onEditTransaction} />
+          <div className="panel regular-savings-total">
+            <div><span>Total recorded contributions</span><strong>{formatCurrency(regularSavingsTotal, currency)}</strong></div>
+            <small>{regularSavings.length} {regularSavings.length === 1 ? "contribution" : "contributions"}</small>
           </div>
         ) : (
           <div className="panel planning-empty">
@@ -2223,6 +2248,9 @@ function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency
                   </div>
                 </div>
                 <div className="goal-amounts"><strong>{formatCurrency(goal.current, currency)}</strong><span>of {formatCurrency(goal.target, currency)}</span></div>
+                <button type="button" className="secondary-button goal-convert-button" onClick={() => onMoveGoalToRegularSavings(goal)}>
+                  Move to regular savings
+                </button>
               </article>
             ))}
           </div>
