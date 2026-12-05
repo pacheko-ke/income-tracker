@@ -160,6 +160,10 @@ function toDateInput(date) {
   return `${year}-${month}-${day}`;
 }
 
+function readPayslipPdf(file) {
+  return import("./lib/readPayslipPdf.js").then(({ readPayslipPdf: readPdf }) => readPdf(file));
+}
+
 function getPreviousMonthPeriod(date = new Date()) {
   const start = new Date(date.getFullYear(), date.getMonth() - 1, 1);
   const key = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
@@ -287,6 +291,7 @@ function App() {
   const [typeFilter, setTypeFilter] = useState("All types");
   const [categoryFilter, setCategoryFilter] = useState("All categories");
   const [modalOpen, setModalOpen] = useState(false);
+  const [payslipImportOpen, setPayslipImportOpen] = useState(false);
   const [transactionToEdit, setTransactionToEdit] = useState(null);
   const [transactionInitialValues, setTransactionInitialValues] = useState({});
   const [budgetModal, setBudgetModal] = useState(null);
@@ -770,6 +775,32 @@ function App() {
     }
   }
 
+  async function handleImportPayslipTransactions(importedTransactions) {
+    const results = await Promise.allSettled(importedTransactions.map(async (transaction) => {
+      await saveTransactionRecord(userId, transaction);
+      return transaction;
+    }));
+    const savedTransactions = results
+      .filter((result) => result.status === "fulfilled")
+      .map((result) => result.value);
+    const failures = results
+      .map((result, index) => result.status === "rejected"
+        ? { id: importedTransactions[index].id, message: result.reason?.message || "Unable to save this entry." }
+        : null)
+      .filter(Boolean);
+
+    if (savedTransactions.length) {
+      setTransactions((current) => [...savedTransactions, ...current]);
+    }
+    if (failures.length) {
+      showToast(`Saved ${savedTransactions.length}; ${failures.length} payslip ${failures.length === 1 ? "entry needs" : "entries need"} attention.`, "warning");
+    } else {
+      setPayslipImportOpen(false);
+      showToast(`Imported ${savedTransactions.length} payslip ${savedTransactions.length === 1 ? "entry" : "entries"}.`);
+    }
+    return { savedIds: savedTransactions.map((transaction) => transaction.id), failures };
+  }
+
   async function handleSaveRecurringExpense(expense) {
     const isEditing = recurringExpenses.some((item) => item.id === expense.id);
     try {
@@ -1240,6 +1271,7 @@ function App() {
               onAdd={openAddTransaction}
               onExport={exportTransactions}
               onEdit={openEditTransaction}
+              onImportPayslip={() => setPayslipImportOpen(true)}
             />
           )}
 
@@ -1316,6 +1348,7 @@ function App() {
       </main>
 
       {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} beneficiaries={[...new Set(transactions.filter((item) => item.isPersonTransfer && item.person?.trim()).map((item) => item.person.trim()))]} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
+      {payslipImportOpen && <PayslipImportModal categories={categoryOptions} transactions={transactions} onClose={() => setPayslipImportOpen(false)} onRead={readPayslipPdf} onSave={handleImportPayslipTransactions} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} onAddCategory={addCategory} />}
@@ -1655,12 +1688,15 @@ function EmptyTransactions({ onAdd }) {
   return <div className="empty-transactions"><div className="empty-chart-icon"><ArrowLeftRight size={21} /></div><strong>Your money story starts here</strong><span>Log your first transaction to see it appear in your ledger.</span><button className="primary-button" onClick={onAdd}><Plus size={16} /> Add your first transaction</button></div>;
 }
 
-function TransactionsPage({ transactions, currency, range, setRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onEdit }) {
+function TransactionsPage({ transactions, currency, range, setRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onEdit, onImportPayslip }) {
   const uniqueCategories = [...new Set(categories)];
   return (
     <>
       <PageHeading eyebrow="YOUR LEDGER" title="Transactions" description="Every dollar, accounted for.">
-        <button className="secondary-button" onClick={onExport}><Download size={16} /> Export CSV</button>
+        <div className="heading-actions">
+          <button type="button" className="secondary-button" onClick={onImportPayslip}><FileText size={16} /> Import payslip</button>
+          <button type="button" className="secondary-button" onClick={onExport}><Download size={16} /> Export CSV</button>
+        </div>
       </PageHeading>
       <section className="panel all-transactions-panel">
         <div className="transaction-toolbar">
@@ -2970,6 +3006,180 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function PayslipImportModal({ categories, transactions, onClose, onRead, onSave, currency }) {
+  const fileInput = useRef(null);
+  const [fileName, setFileName] = useState("");
+  const [period, setPeriod] = useState("");
+  const [reconciliationDifference, setReconciliationDifference] = useState(null);
+  const [entries, setEntries] = useState([]);
+  const [error, setError] = useState("");
+  const [failures, setFailures] = useState({});
+  const [isReading, setIsReading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  function isDuplicate(entry) {
+    return transactions.some((transaction) =>
+      transaction.date === entry.date
+      && transaction.type === entry.type
+      && transaction.name.trim().toLowerCase() === entry.name.trim().toLowerCase()
+      && Number(transaction.amount) === Number(entry.amount),
+    );
+  }
+
+  async function selectFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setError("");
+    setFailures({});
+    setIsReading(true);
+    try {
+      const result = await onRead(file);
+      setFileName(result.fileName);
+      setPeriod(result.period.label);
+      setReconciliationDifference(result.reconciliationDifference);
+      setEntries(result.entries.map((entry) => ({
+        ...entry,
+        id: crypto.randomUUID(),
+        selected: !isDuplicate(entry),
+      })));
+    } catch (readError) {
+      setEntries([]);
+      setError(readError.message || String(readError));
+    } finally {
+      setIsReading(false);
+    }
+  }
+
+  function updateEntry(id, updates) {
+    setEntries((current) => current.map((entry) => entry.id === id ? { ...entry, ...updates } : entry));
+    setFailures((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  async function importEntries(event) {
+    event.preventDefault();
+    const selectedEntries = entries.filter((entry) => entry.selected);
+    if (!selectedEntries.length) {
+      setError("Select at least one entry to import.");
+      return;
+    }
+    if (selectedEntries.some((entry) =>
+      !entry.name.trim()
+      || !entry.date
+      || !Number.isFinite(Number(entry.amount))
+      || Number(entry.amount) <= 0
+      || !categories[entry.type]?.includes(entry.category),
+    )) {
+      setError("Check that each selected entry has a name, date, valid amount, and category.");
+      return;
+    }
+
+    setError("");
+    setIsSaving(true);
+    try {
+      const transactionsToSave = selectedEntries.map((entry) => {
+        const transaction = { ...entry };
+        delete transaction.selected;
+        return {
+          ...transaction,
+          name: entry.name.trim(),
+          amount: Number(entry.amount),
+          cost: 0,
+          isPersonTransfer: false,
+          person: "",
+          goalId: "",
+          debtPaymentId: "",
+          recurringExpenseId: "",
+          paymentMethod: "",
+          reference: "",
+        };
+      });
+      const result = await onSave(transactionsToSave);
+      const savedIds = new Set(result.savedIds);
+      setEntries((current) => current.filter((entry) => !savedIds.has(entry.id)));
+      setFailures(Object.fromEntries(result.failures.map((failure) => [failure.id, failure.message])));
+      if (result.failures.length) setError("Some entries could not be saved. Correct the issue and retry.");
+    } catch (saveError) {
+      setError(`Could not import the selected entries: ${saveError.message || String(saveError)}`);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  const selectedCount = entries.filter((entry) => entry.selected).length;
+  const hasReconciliationMismatch = reconciliationDifference !== null && Math.abs(reconciliationDifference) > 0.01;
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !isSaving && onClose()}>
+      <section className="transaction-modal payslip-modal" role="dialog" aria-modal="true" aria-labelledby="payslip-modal-title">
+        <div className="modal-heading">
+          <div><span className="eyebrow">TRANSACTION IMPORT</span><h2 id="payslip-modal-title">Import a payslip</h2><p>Review extracted pay and deductions before adding them to your ledger.</p></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog" disabled={isSaving}><X size={19} /></button>
+        </div>
+        <form onSubmit={importEntries}>
+          <input ref={fileInput} className="sr-only" type="file" accept=".pdf,application/pdf" onChange={selectFile} aria-label="Choose a payslip PDF" />
+          <div className="payslip-file-row">
+            <div><strong>{fileName || "Choose a PDF payslip"}</strong><span>Text extraction happens in this browser; your PDF is not uploaded.</span></div>
+            <button type="button" className="secondary-button" onClick={() => fileInput.current?.click()} disabled={isReading || isSaving}>
+              <FileText size={15} /> {isReading ? "Reading…" : fileName ? "Choose another" : "Choose PDF"}
+            </button>
+          </div>
+          {isReading && <div className="payslip-message" role="status">Reading payslip locally…</div>}
+          {error && <div className="form-error payslip-error" role="alert">{error}</div>}
+          {entries.length > 0 && (
+            <>
+              <div className={`payslip-reconciliation ${hasReconciliationMismatch ? "warning" : ""}`}>
+                <strong>{period} · {entries.length} extracted entries</strong>
+                <span>{hasReconciliationMismatch
+                  ? `Gross pay less listed deductions differs from net pay by ${formatCurrency(Math.abs(reconciliationDifference), currency)}. Review the entries carefully.`
+                  : "Gross pay less listed deductions matches net pay."}</span>
+              </div>
+              <div className="payslip-entries" aria-label="Extracted payslip entries">
+                {entries.map((entry) => {
+                  const duplicate = isDuplicate(entry);
+                  const entryError = failures[entry.id];
+                  return (
+                    <fieldset className="payslip-entry" key={entry.id}>
+                      <legend className="sr-only">{entry.name}</legend>
+                      <div className="payslip-entry-heading">
+                        <label className="payslip-entry-select">
+                          <input type="checkbox" checked={entry.selected} onChange={(event) => updateEntry(entry.id, { selected: event.target.checked })} />
+                          <span>{entry.type} {duplicate && <small>Possible duplicate</small>}</span>
+                        </label>
+                        <span>{formatCurrency(Number(entry.amount) || 0, currency)}</span>
+                      </div>
+                      <div className="payslip-entry-fields">
+                        <label className="form-label">Name<input value={entry.name} onChange={(event) => updateEntry(entry.id, { name: event.target.value })} /></label>
+                        <label className="form-label">Type<select value={entry.type} onChange={(event) => {
+                          const type = event.target.value;
+                          updateEntry(entry.id, { type, category: categories[type][0] });
+                        }}>{["Income", "Expense", "Investment"].map((type) => <option key={type}>{type}</option>)}</select></label>
+                        <label className="form-label">Category<select value={entry.category} onChange={(event) => updateEntry(entry.id, { category: event.target.value })}>{categories[entry.type].map((category) => <option key={category}>{category}</option>)}</select></label>
+                        <label className="form-label">Amount<input type="number" min="0.01" step="0.01" value={entry.amount} onChange={(event) => updateEntry(entry.id, { amount: event.target.value })} /></label>
+                        <label className="form-label">Date<input type="date" value={entry.date} onChange={(event) => updateEntry(entry.id, { date: event.target.value })} required /></label>
+                      </div>
+                      {entryError && <div className="form-error payslip-entry-error" role="alert">{entryError}</div>}
+                    </fieldset>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <div className="modal-footer">
+            <span><span className="private-dot" />Processed on this device</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button>
+            {entries.length > 0 && <button type="submit" className="primary-button" disabled={isSaving || selectedCount === 0}>{isSaving ? "Importing…" : `Import ${selectedCount} ${selectedCount === 1 ? "entry" : "entries"}`}</button>}
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

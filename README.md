@@ -23,6 +23,12 @@ If Ledgerly reports that `public.transactions` is missing from the schema cache,
 
 Do not put a Supabase `service_role` key in this frontend or in any `VITE_` variable. The browser uses only the public anon/publishable key; row-level security ensures each account can access only its own records.
 
+## Importing payslips
+
+On the **Transactions** sheet, choose **Import payslip** and select a text-based PDF. Ledgerly extracts the pay period, gross pay, net pay, and itemized deductions in your browser; the PDF is not uploaded. Gross pay is suggested as salary income. Deductions are suggested as expenses or investments based on their labels, and possible duplicate entries start unchecked. Review and edit the suggested names, types, categories, amounts, and dates before importing.
+
+Scanned/image-only PDFs are not supported because they need OCR. The importer supports PDFs up to 10 MB and 10 pages, and requires gross pay, total deductions, net pay, and a month/year in the payslip.
+
 ## Debts and lending
 
 The **Debts** sheet tracks money borrowed and money lent, including principal, annual interest rate, term in months, final maturity date, and payment history. Borrowed loans can include a one-time processing fee, recorded as an expense on the loan date and kept outside principal. Choose flat-rate or reducing-balance interest to generate a monthly installment schedule backwards from the maturity date. Record an actual payment against a schedule installment; principal updates the outstanding balance, while interest is automatically recorded as an expense for borrowed debt or income for money lent. The schedule is a projection; actual interest is entered when recording each payment rather than accrued automatically.
