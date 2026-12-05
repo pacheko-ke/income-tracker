@@ -1348,7 +1348,7 @@ function App() {
       </main>
 
       {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} beneficiaries={[...new Set(transactions.filter((item) => item.isPersonTransfer && item.person?.trim()).map((item) => item.person.trim()))]} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
-      {payslipImportOpen && <PayslipImportModal categories={categoryOptions} transactions={transactions} onClose={() => setPayslipImportOpen(false)} onRead={readPayslipPdf} onSave={handleImportPayslipTransactions} currency={currency} />}
+      {payslipImportOpen && <PayslipImportModal categories={categoryOptions} goals={goals} transactions={transactions} onClose={() => setPayslipImportOpen(false)} onCreateGoal={() => setGoalModal({})} onRead={readPayslipPdf} onSave={handleImportPayslipTransactions} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
       {holdingModal && <HoldingModal holding={holdingModal} currency={currency} categories={categoryOptions.Investment} onClose={() => setHoldingModal(null)} onSave={handleSaveHolding} onAddCategory={addCategory} />}
@@ -3010,7 +3010,7 @@ function TransactionTable({ transactions, currency, onEdit, compact = false }) {
   );
 }
 
-function PayslipImportModal({ categories, transactions, onClose, onRead, onSave, currency }) {
+function PayslipImportModal({ categories, goals, transactions, onClose, onCreateGoal, onRead, onSave, currency }) {
   const fileInput = useRef(null);
   const [fileName, setFileName] = useState("");
   const [period, setPeriod] = useState("");
@@ -3095,7 +3095,7 @@ function PayslipImportModal({ categories, transactions, onClose, onRead, onSave,
           cost: 0,
           isPersonTransfer: false,
           person: "",
-          goalId: "",
+          goalId: entry.goalId ?? "",
           debtPaymentId: "",
           recurringExpenseId: "",
           paymentMethod: "",
@@ -3160,9 +3160,29 @@ function PayslipImportModal({ categories, transactions, onClose, onRead, onSave,
                         <label className="form-label">Name<input value={entry.name} onChange={(event) => updateEntry(entry.id, { name: event.target.value })} /></label>
                         <label className="form-label">Type<select value={entry.type} onChange={(event) => {
                           const type = event.target.value;
-                          updateEntry(entry.id, { type, category: categories[type][0] });
+                          updateEntry(entry.id, {
+                            type,
+                            category: categories[type][0],
+                            goalId: type === "Investment" ? entry.goalId ?? "" : "",
+                          });
                         }}>{["Income", "Expense", "Investment"].map((type) => <option key={type}>{type}</option>)}</select></label>
                         <label className="form-label">Category<select value={entry.category} onChange={(event) => updateEntry(entry.id, { category: event.target.value })}>{categories[entry.type].map((category) => <option key={category}>{category}</option>)}</select></label>
+                        {entry.type === "Investment" && (
+                          <div className="form-label">
+                            <span>Count as a contribution to</span>
+                            {goals.some((goal) => !goal.archived) ? (
+                              <select aria-label="Count as a contribution to" value={entry.goalId ?? ""} onChange={(event) => updateEntry(entry.id, { goalId: event.target.value })}>
+                                <option value="">No goal</option>
+                                {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                              </select>
+                            ) : (
+                              <div className="goal-link-prompt">
+                                <span>No active goals</span>
+                                <button type="button" className="add-category-button" onClick={onCreateGoal}>Create a goal</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                         <label className="form-label">Amount<input type="number" min="0.01" step="0.01" value={entry.amount} onChange={(event) => updateEntry(entry.id, { amount: event.target.value })} /></label>
                         <label className="form-label">Date<input type="date" value={entry.date} onChange={(event) => updateEntry(entry.id, { date: event.target.value })} required /></label>
                       </div>
