@@ -1125,3 +1125,42 @@ html[data-theme="dark"] .recurring-next-label,
 html[data-theme="dark"] .goal-recurring-note { color: #aab5ad; }
 html[data-theme="dark"] .recurring-due-label { color: #f0c36b; }
 html[data-theme="dark"] .recurring-email-hint { color: #9be8b0; }
+
+html[data-theme="dark"] .demo-banner,
+html[data-theme="dark"] .transaction-footer,
+html[data-theme="dark"] .analytics-highlight p,
+html[data-theme="dark"] .spending-percent,
+html[data-theme="dark"] .person-field,
+html[data-theme="dark"] .field-currency,
+html[data-theme="dark"] .optional-label,
+html[data-theme="dark"] .tooltip-label,
+html[data-theme="dark"] .tooltip-row,
+html[data-theme="dark"] .auth-divider {
+  color: #b6c2b9;
+}
+
+html[data-theme="dark"] .tooltip-row strong { color: #edf3ef; }
+html[data-theme="dark"] .form-error,
+html[data-theme="dark"] .auth-error { color: #f28a80; }
+html[data-theme="dark"] .auth-kicker,
+html[data-theme="dark"] .auth-mode-toggle,
+html[data-theme="dark"] .auth-notice { color: #9be8b0; }
+html[data-theme="dark"] .auth-mode-toggle:hover { color: #b7e5c1; }
+html[data-theme="dark"] .add-category-button { background: #1a211d; }
+
+html[data-theme="dark"] .type-tab { color: #b6c2b9; }
+html[data-theme="dark"] .type-tab.selected.expense {
+  color: #f2a597;
+  background: #382522;
+  box-shadow: none;
+}
+html[data-theme="dark"] .type-tab.selected.income {
+  color: #a4e9b7;
+  background: #244b34;
+  box-shadow: none;
+}
+html[data-theme="dark"] .type-tab.selected.investment {
+  color: #c3b4f2;
+  background: #302940;
+  box-shadow: none;
+}

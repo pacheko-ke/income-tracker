@@ -3253,15 +3253,14 @@ function PayslipImportModal({ categories, debts, goals, transactions, onClose, o
                         {!isMappedLoan && <label className="form-label">Category<select value={entry.category} onChange={(event) => updateEntry(entry.id, { category: event.target.value })}>{categories[entry.type].map((category) => <option key={category}>{category}</option>)}</select></label>}
                         {entry.type === "Investment" && (
                           <div className="form-label">
-                            <span>Count as a contribution to</span>
-                            {goals.some((goal) => !goal.archived) ? (
-                              <select aria-label="Count as a contribution to" value={entry.goalId ?? ""} onChange={(event) => updateEntry(entry.id, { goalId: event.target.value })}>
-                                <option value="">No goal</option>
-                                {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
-                              </select>
-                            ) : (
+                            <span>Count as a contribution to a goal (optional)</span>
+                            <select aria-label="Count as a contribution to a goal (optional)" value={entry.goalId ?? ""} onChange={(event) => updateEntry(entry.id, { goalId: event.target.value })}>
+                              <option value="">No goal (regular savings)</option>
+                              {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                            </select>
+                            {!goals.some((goal) => !goal.archived) && (
                               <div className="goal-link-prompt">
-                                <span>No active goals</span>
+                                <span>No goal needed for a regular saving, such as NSSF.</span>
                                 <button type="button" className="add-category-button" onClick={onCreateGoal}>Create a goal</button>
                               </div>
                             )}
@@ -3405,7 +3404,7 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
               {["Expense", "Income", "Investment"].map((item) => <button key={item} type="button" className={`type-tab ${item.toLowerCase()} ${type === item ? "selected" : ""}`} onClick={() => changeType(item)} role="tab" aria-selected={type === item}>{item}</button>)}
             </div>
           </div>
-          <label className="form-label">Name<input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder={type === "Expense" ? "e.g. Weekly groceries" : type === "Income" ? "e.g. Monthly salary" : "e.g. Index fund contribution"} /></label>
+          <label className="form-label">Name<input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder={type === "Expense" ? "e.g. Weekly groceries" : type === "Income" ? "e.g. Monthly salary" : "e.g. NSSF or index fund contribution"} /></label>
           <div className="form-row form-row-three">
             <label className="form-label">Amount <span className="field-currency">{currency}</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></div></label>
             <label className="form-label">Transaction cost <span className="optional-label">Optional</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0" step="0.01" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" /></div></label>
@@ -3428,15 +3427,14 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
           )}
           {type === "Investment" && (
             <div className="form-label">
-              <span>Count as a contribution to</span>
-              {goals.length ? (
-                <select value={goalId} onChange={(event) => setGoalId(event.target.value)}>
-                  <option value="">No goal</option>
-                  {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
-                </select>
-              ) : (
+              <span>Count as a contribution to a goal (optional)</span>
+              <select aria-label="Count as a contribution to a goal (optional)" value={goalId} onChange={(event) => setGoalId(event.target.value)}>
+                <option value="">No goal (regular savings)</option>
+                {goals.filter((goal) => !goal.archived).map((goal) => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+              </select>
+              {!goals.some((goal) => !goal.archived) && (
                 <div className="goal-link-prompt">
-                  <span>No goals yet</span>
+                  <span>No goal needed for a regular saving, such as NSSF.</span>
                   <button type="button" className="add-category-button" onClick={onCreateGoal}>Create a goal</button>
                 </div>
               )}
