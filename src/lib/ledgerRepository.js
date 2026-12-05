@@ -177,10 +177,6 @@ export async function saveGoal(goal) {
   }));
 }
 
-export async function deleteGoal(userId, id) {
-  unwrap(await client().from("goals").delete().eq("user_id", userId).eq("id", id));
-}
-
 export async function saveHolding(userId, holding) {
   return unwrap(await client().from("holdings").upsert({
     id: holding.id,

@@ -297,7 +297,8 @@ create policy "Users manage their own categories"
   with check (auth.uid() = user_id);
 
 grant select, insert, update, delete on public.profiles to authenticated;
-grant select, insert, update, delete on public.goals to authenticated;
+grant select, insert, update on public.goals to authenticated;
+revoke delete on public.goals from authenticated;
 grant select, insert, update, delete on public.recurring_expenses to authenticated;
 revoke delete on public.transactions from authenticated;
 grant select, insert, update on public.transactions to authenticated;

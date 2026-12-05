@@ -44,7 +44,6 @@ import { addRecurrenceDate } from "./lib/recurringExpenses.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
   deleteBudget as deleteBudgetRecord,
-  deleteGoal as deleteGoalRecord,
   deleteHolding as deleteHoldingRecord,
   loadLedger,
   saveBudget as saveBudgetRecord,
@@ -966,18 +965,6 @@ function App() {
     }
   }
 
-  async function handleDeleteGoal(id) {
-    try {
-      await deleteGoalRecord(userId, id);
-      setGoals((current) => current.filter((goal) => goal.id !== id));
-      setTransactions((current) => current.map((transaction) =>
-        transaction.goalId === id ? { ...transaction, goalId: "" } : transaction,
-      ));
-    } catch (error) {
-      showOperationError("Could not delete goal", error);
-    }
-  }
-
   async function handleMoveGoalToRegularSavings(goal) {
     const confirmed = window.confirm(
       `Move "${goal.name}" to regular savings? Its target and recurring reminder will be removed, and its contributions will stay grouped in a regular savings card.`,
@@ -1390,7 +1377,6 @@ function App() {
               availableTransactions={eligibleGoalTransactions}
               onAddGoal={() => setGoalModal({})}
               onEditGoal={setGoalModal}
-              onDeleteGoal={handleDeleteGoal}
               onMoveGoalToRegularSavings={handleMoveGoalToRegularSavings}
               onArchiveGoal={handleArchiveGoal}
               onContributeGoal={(goal) => openAddTransaction({
@@ -2162,7 +2148,7 @@ function NotificationPanel({ reminders, onClose, onDismiss, onAction }) {
   );
 }
 
-function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onDeleteGoal, onMoveGoalToRegularSavings, onArchiveGoal, onContributeGoal, onContributeRegularSaving, onAddRegularSaving, onAddHolding, onEditHolding, onDeleteHolding }) {
+function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency, investmentCategories, availableTransactions, onAddGoal, onEditGoal, onMoveGoalToRegularSavings, onArchiveGoal, onContributeGoal, onContributeRegularSaving, onAddRegularSaving, onAddHolding, onEditHolding, onDeleteHolding }) {
   const gain = portfolioSummary.currentValue - portfolioSummary.costBasis;
   const returnPercent = portfolioSummary.costBasis ? (gain / portfolioSummary.costBasis) * 100 : 0;
   const regularSavingsGoals = goals.filter((goal) => goal.isRegularSavings);
@@ -2189,8 +2175,7 @@ function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency
                     <div className="goal-name"><h3>{goal.name}</h3><span>{complete ? "Goal reached" : "Savings goal"}</span></div>
                     <div className="budget-card-actions">
                       <button className="icon-button" onClick={() => onEditGoal(goal)} aria-label={`Edit ${goal.name} goal`} title="Edit goal"><Pencil size={15} /></button>
-                      {complete && <button className="icon-button" onClick={() => onArchiveGoal(goal, true)} aria-label={`Archive ${goal.name} goal`} title="Archive achieved goal"><Archive size={15} /></button>}
-                      <button className="icon-button" onClick={() => { if (window.confirm(`Delete “${goal.name}”? This cannot be undone.`)) onDeleteGoal(goal.id); }} aria-label={`Delete ${goal.name} goal`} title="Delete goal"><Trash2 size={15} /></button>
+                      <button className="icon-button" onClick={() => onArchiveGoal(goal, true)} aria-label={`Archive ${goal.name} goal`} title="Archive goal"><Archive size={15} /></button>
                     </div>
                   </div>
                   <div className="goal-amounts"><strong>{formatCurrency(goal.current, currency)}</strong><span>of {formatCurrency(goal.target, currency)}</span></div>
@@ -2269,7 +2254,6 @@ function GoalsPage({ goals, holdings, portfolioSummary, regularSavings, currency
                   <div className="goal-name"><h3>{goal.name}</h3><span>Archived · {Math.round((goal.current / goal.target) * 100)}% achieved</span></div>
                   <div className="budget-card-actions">
                     <button className="icon-button" onClick={() => onArchiveGoal(goal, false)} aria-label={`Restore ${goal.name} goal`} title="Restore goal"><ArchiveRestore size={15} /></button>
-                    <button className="icon-button" onClick={() => { if (window.confirm(`Delete “${goal.name}”? This cannot be undone.`)) onDeleteGoal(goal.id); }} aria-label={`Delete ${goal.name} goal`} title="Delete goal"><Trash2 size={15} /></button>
                   </div>
                 </div>
                 <div className="goal-amounts"><strong>{formatCurrency(goal.current, currency)}</strong><span>of {formatCurrency(goal.target, currency)}</span></div>
