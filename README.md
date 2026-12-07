@@ -4,6 +4,8 @@ Ledgerly - Personal Finance is a React/Vite finance tracker. User data is stored
 
 The Overview, Transactions, and Analytics date filters include 30-day, 90-day, year-to-date, all-time, and custom From–To ranges. The default is the past 30 calendar days. Dates in the ledger display as `DD/MM/YY`.
 
+On the Overview sheet, choose **Generate report** to preview a seven-section financial analysis for the selected date range. Use **Print / Save PDF** in the preview to save or print the report. It summarizes recorded ledger transactions and debt repayments; credit activity is identified from transaction text, so unrecorded or untagged activity may be missing.
+
 ## Set up Supabase
 
 1. Create a Supabase project.

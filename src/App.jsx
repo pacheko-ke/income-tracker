@@ -53,6 +53,7 @@ import {
   splitRecurringAmount,
 } from "./lib/recurringExpenses.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
+import FinancialReport from "./FinancialReport.jsx";
 import {
   deleteBudget as deleteBudgetRecord,
   deleteHolding as deleteHoldingRecord,
@@ -308,6 +309,7 @@ function App() {
   const [debtPaymentModal, setDebtPaymentModal] = useState(null);
   const [recurringExpenseModal, setRecurringExpenseModal] = useState(null);
   const [recurringPaymentModal, setRecurringPaymentModal] = useState(null);
+  const [financialReportOpen, setFinancialReportOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState("success");
   const [dismissedReminderIds, setDismissedReminderIds] = useState([]);
@@ -1354,6 +1356,7 @@ function App() {
               onNavigate={navigate}
               onExport={exportTransactions}
               onEdit={openEditTransaction}
+              onGenerateReport={() => setFinancialReportOpen(true)}
             />
           )}
 
@@ -1470,6 +1473,7 @@ function App() {
       {recurringExpenseModal && <RecurringExpenseModal expense={recurringExpenseModal} categories={categoryOptions.Expense} onClose={() => setRecurringExpenseModal(null)} onSave={handleSaveRecurringExpense} />}
       {recurringPaymentModal && <RecurringPaymentModal expense={recurringPaymentModal} currency={currency} onClose={() => setRecurringPaymentModal(null)} onSave={handleRecordRecurringPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
+      {financialReportOpen && <FinancialReport transactions={transactions} debts={debts} currency={currency} dateRangeBounds={dateRangeBounds} onClose={() => setFinancialReportOpen(false)} />}
       {tourStep !== null && (
         <AppTour
           step={APP_TOUR_STEPS[tourStep]}
@@ -1678,11 +1682,12 @@ function RangeSelect({ range, setRange, customDateRange, setCustomDateRange }) {
   );
 }
 
-function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, customDateRange, setCustomDateRange, dateRangeBounds, onAdd, onNavigate, onExport, onEdit }) {
+function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, customDateRange, setCustomDateRange, dateRangeBounds, onAdd, onNavigate, onExport, onEdit, onGenerateReport }) {
   const dateTimeline = formatDateRangeLabel(dateRangeBounds);
   return (
     <>
       <PageHeading eyebrow="YOUR MONEY, IN FOCUS" title="Overview" description="Income, spending, and investments.">
+        <button type="button" className="secondary-button" onClick={onGenerateReport}><FileText size={15} /> Generate report</button>
         <RangeSelect range={range} setRange={setRange} customDateRange={customDateRange} setCustomDateRange={setCustomDateRange} />
       </PageHeading>
 
