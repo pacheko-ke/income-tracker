@@ -23,9 +23,17 @@ function getPayslipPeriod(text) {
   const monthIndex = MONTHS.indexOf(match[1].toLowerCase());
   const year = Number(match[2]);
   const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+  const usageMonth = new Date(year, monthIndex + 1, 1);
+  const usageMonthIndex = usageMonth.getMonth();
+  const usageYear = usageMonth.getFullYear();
+  const usageLastDay = new Date(usageYear, usageMonthIndex + 1, 0).getDate();
   return {
     label: `${match[1][0].toUpperCase()}${match[1].slice(1).toLowerCase()} ${year}`,
     date: `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
+    usagePeriod: {
+      label: `${MONTHS[usageMonthIndex][0].toUpperCase()}${MONTHS[usageMonthIndex].slice(1)} ${usageYear}`,
+      date: `${usageYear}-${String(usageMonthIndex + 1).padStart(2, "0")}-${String(usageLastDay).padStart(2, "0")}`,
+    },
   };
 }
 
@@ -70,13 +78,14 @@ export function extractPayslipEntries(rows, text) {
   }
 
   const period = getPayslipPeriod(text);
-  const note = `Imported from payslip · ${period.label}`;
+  const usagePeriod = period.usagePeriod;
+  const note = `Imported from ${period.label} payslip · assigned to ${usagePeriod.label}`;
   const entries = [{
-    name: `Salary · ${period.label}`,
+    name: `Salary · ${usagePeriod.label}`,
     category: "Salary",
     type: "Income",
     amount: grossAmount,
-    date: period.date,
+    date: usagePeriod.date,
     note,
   }];
   const deductions = rows.slice(grossIndex + 1, deductionsIndex)
@@ -85,10 +94,10 @@ export function extractPayslipEntries(rows, text) {
   deductions.forEach((deduction) => {
     const classification = getDeductionClassification(deduction.label);
     entries.push({
-      name: `${getDeductionName(deduction.label)} · ${period.label}`,
+      name: `${getDeductionName(deduction.label)} · ${usagePeriod.label}`,
       ...classification,
       amount: deduction.amount,
-      date: period.date,
+      date: usagePeriod.date,
       note,
     });
   });
@@ -99,6 +108,7 @@ export function extractPayslipEntries(rows, text) {
   return {
     entries,
     period,
+    usagePeriod,
     reconciliationDifference: Math.round((grossAmount - deductionTotal - netAmount) * 100) / 100,
   };
 }

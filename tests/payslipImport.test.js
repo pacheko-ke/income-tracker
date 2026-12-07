@@ -20,11 +20,17 @@ test("extracts gross pay, itemized deductions, and period from a payslip", () =>
     { label: "NET PAY", amount: 9559.36 },
   ];
 
-  const result = extractPayslipEntries(rows, "PAY SLIP - May 2026");
+  const result = extractPayslipEntries(rows, "PAY SLIP - November 2026");
 
-  assert.equal(result.period.date, "2026-05-31");
+  assert.equal(result.period.date, "2026-11-30");
+  assert.equal(result.usagePeriod.label, "December 2026");
+  assert.equal(result.usagePeriod.date, "2026-12-31");
   assert.equal(result.entries[0].type, "Income");
+  assert.equal(result.entries[0].name, "Salary · December 2026");
+  assert.equal(result.entries[0].date, "2026-12-31");
+  assert.match(result.entries[0].note, /November 2026 payslip · assigned to December 2026/);
   assert.equal(result.entries[0].amount, 35000);
+  assert.ok(result.entries.every((entry) => entry.date === "2026-12-31"));
   assert.equal(result.entries.find((entry) => entry.name.startsWith("ROMESI SACCO LOAN")).debtPaymentCandidate, true);
   assert.deepEqual(result.entries.slice(1).map(({ name, type, category, amount }) => ({
     name: name.split(" · ")[0],
@@ -43,6 +49,21 @@ test("extracts gross pay, itemized deductions, and period from a payslip", () =>
     { name: "ROMESI SHARES", type: "Investment", category: "Stocks", amount: 1500 },
   ]);
   assert.equal(result.reconciliationDifference, 0);
+});
+
+test("assigns December payslip entries to January of the next year", () => {
+  const rows = [
+    { label: "GROSS PAY", amount: 1000 },
+    { label: "PAYE", amount: 100 },
+    { label: "TOTAL DEDUCTIONS", amount: 100 },
+    { label: "NET PAY", amount: 900 },
+  ];
+
+  const result = extractPayslipEntries(rows, "PAY SLIP - December 2026");
+
+  assert.equal(result.usagePeriod.label, "January 2027");
+  assert.equal(result.usagePeriod.date, "2027-01-31");
+  assert.ok(result.entries.every((entry) => entry.date === "2027-01-31"));
 });
 
 test("reads payroll labels and amounts from PDF text rows", () => {

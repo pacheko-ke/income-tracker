@@ -3278,7 +3278,7 @@ function PayslipImportModal({ categories, debts, goals, transactions, onClose, o
     try {
       const result = await onRead(file);
       setFileName(result.fileName);
-      setPeriod(result.period.label);
+      setPeriod(`${result.period.label} payslip · assigned to ${result.usagePeriod.label}`);
       setReconciliationDifference(result.reconciliationDifference);
       setEntries(result.entries.map((entry) => ({
         ...entry,
@@ -3365,7 +3365,7 @@ function PayslipImportModal({ categories, debts, goals, transactions, onClose, o
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !isSaving && onClose()}>
       <section className="transaction-modal payslip-modal" role="dialog" aria-modal="true" aria-labelledby="payslip-modal-title">
         <div className="modal-heading">
-          <div><span className="eyebrow">TRANSACTION IMPORT</span><h2 id="payslip-modal-title">Import a payslip</h2><p>Review extracted pay and deductions before adding them to your ledger.</p></div>
+          <div><span className="eyebrow">TRANSACTION IMPORT</span><h2 id="payslip-modal-title">Import a payslip</h2><p>Pay and deductions are assigned to the month after the payslip period.</p></div>
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog" disabled={isSaving}><X size={19} /></button>
         </div>
         <form onSubmit={importEntries}>
