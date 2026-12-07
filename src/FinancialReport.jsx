@@ -220,7 +220,7 @@ export default function FinancialReport({ transactions, debts, currency, dateRan
 
           <ReportPage>
             <ReportHeader report={report} page={5} />
-            <h2 className="report-page-title">4. Fuliza and fees</h2>
+            <h2 className="report-page-title">4. Credit and Fees</h2>
             <p className="report-lead">Credit and fee figures include only activity recorded or explicitly tagged in the ledger.</p>
             <div className="report-kpis report-kpis-two">
               {[
