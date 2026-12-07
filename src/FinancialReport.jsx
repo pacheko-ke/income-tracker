@@ -266,7 +266,7 @@ export default function FinancialReport({ transactions, debts, currency, dateRan
               rows={paymentMethodRows}
               emptyMessage="Payment methods were not recorded."
             />
-            <h2 className="report-page-title report-recommendation-title">6. Recommendations for {report.reportYear}</h2>
+            <h2 className="report-page-title report-recommendation-title">6. Recommendations</h2>
             <ol className="report-recommendations">
               {report.recommendations.map((recommendation) => <li key={recommendation}>{recommendation}</li>)}
             </ol>
@@ -274,17 +274,12 @@ export default function FinancialReport({ transactions, debts, currency, dateRan
 
           <ReportPage>
             <ReportHeader report={report} page={7} />
-            <h2 className="report-page-title">7. Illustrative {report.reportYear} glide path</h2>
-            <p className="report-lead">An illustrative plan based on recorded activity, not a forecast. Update targets when income or expenses change.</p>
-            <ReportTable
-              columns={[
-                { label: "Milestone", key: "milestone" },
-                { label: "Target date", key: "targetDate" },
-                { label: "Measure", key: "measure" },
-              ]}
-              rows={report.roadmap}
-              emptyMessage="Add transactions to establish a starting point for the plan."
-            />
+            <h2 className="report-page-title">7. Report notes</h2>
+            <p className="report-lead">Scope and calculation notes for the figures in this report.</p>
+            <div className="report-callout">
+              <strong>How to read the cash-flow figures</strong>
+              <p>Recorded income excludes transactions tagged as short-term credit. Cash inflows include tagged credit draws and repayments of money lent. Money out includes transaction costs, fees, and principal repaid on borrowed loans. Investment contributions are shown separately.</p>
+            </div>
             <div className="report-callout report-limitations">
               <strong>Limitations and notes</strong>
               <p>This report summarizes the entries saved in Ledgerly for the selected date range. It cannot include bank or mobile-money activity that was not recorded. Credit labels are inferred from transaction text; names, categories, and payment methods should be verified. Amounts use the selected display currency and are not converted from other currencies. This is general educational information, not personalized financial advice.</p>

@@ -96,7 +96,6 @@ export function buildFinancialReport({
   debts,
   currency,
   dateRangeBounds,
-  reportYear = new Date().getFullYear() + 1,
 }) {
   const reportTransactions = transactions.filter((transaction) =>
     isDateWithinRange(transaction.date, dateRangeBounds),
@@ -274,25 +273,10 @@ export function buildFinancialReport({
   const periodLabelForTitle = periodStart && periodEnd
     ? `${formatDate(periodStart)} – ${formatDate(periodEnd)}`
     : periodLabel;
-  const roadmap = [
-    { targetDate: `Mar ${reportYear}`, milestone: "Start a separate cash buffer", measure: `${roundMoney(averageMonthlySpending * 0.25).toLocaleString()} ${currency} saved` },
-    { targetDate: `Jun ${reportYear}`, milestone: "Reach one month of outflows", measure: `${averageMonthlySpending.toLocaleString()} ${currency} reserve` },
-    { targetDate: `Sep ${reportYear}`, milestone: "Work toward three months of outflows", measure: `${roundMoney(averageMonthlySpending * 3).toLocaleString()} ${currency} reserve` },
-    { targetDate: "All year", milestone: "Build an automatic savings habit", measure: `Aim for 10% of income (about ${roundMoney(averageMonthlyIncome * 0.1).toLocaleString()} ${currency}/month)` },
-  ];
-  if (outstandingBorrowed > 0) {
-    roadmap.push({
-      targetDate: `Dec ${reportYear}`,
-      milestone: "Review and reduce borrowed balances",
-      measure: `${outstandingBorrowed.toLocaleString()} ${currency} outstanding at report time`,
-    });
-  }
-
   return {
-    title: `${mpesaTracked ? "M-Pesa Statement Analysis" : "Personal Finance Analysis"} & ${reportYear} Financial Plan`,
+    title: `${mpesaTracked ? "M-Pesa Statement Analysis" : "Personal Finance Analysis"} Report`,
     periodLabel,
     periodLabelForTitle,
-    reportYear,
     currency,
     transactionCount: reportTransactions.length + periodDebtPayments.length,
     totalIncome,
@@ -317,7 +301,6 @@ export function buildFinancialReport({
     monthly,
     findings,
     recommendations,
-    roadmap,
     p2pCount: p2pTransactions.length,
     p2pAmount: roundMoney(sum(p2pTransactions, (transaction) => transaction.amount)),
     uniquePayees: payeeGroups.length,

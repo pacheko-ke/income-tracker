@@ -29,7 +29,6 @@ test("summarizes selected-period cash flow, debt, fees, and source KPIs", () => 
         payments: [{ principalAmount: 25, interestAmount: 0, paymentCost: 1, date: "2026-01-09" }],
       },
     ],
-    reportYear: 2027,
   });
 
   assert.equal(report.totalIncome, 1000);
@@ -48,5 +47,7 @@ test("summarizes selected-period cash flow, debt, fees, and source KPIs", () => 
   assert.equal(report.incomeBySource[0].name, "Salary");
   assert.equal(report.spendingByCategory.find((category) => category.name === "Debt payment costs")?.amount, 5);
   assert.equal(report.spendingByCategory.find((category) => category.name === "Transaction costs")?.amount, 3);
-  assert.match(report.title, /M-Pesa Statement Analysis.*2027 Financial Plan/);
+  assert.equal(report.title, "M-Pesa Statement Analysis Report");
+  assert.equal("reportYear" in report, false);
+  assert.equal("roadmap" in report, false);
 });
