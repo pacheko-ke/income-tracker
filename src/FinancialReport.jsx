@@ -17,7 +17,7 @@ function formatNumber(value) {
 function ReportHeader({ report, page }) {
   return (
     <div className="report-running-header">
-      <span>{report.title} · {report.periodLabelForTitle}</span>
+      <span>Ledgerly · Financial report</span>
       <span>Page {page}</span>
     </div>
   );
@@ -96,7 +96,6 @@ export default function FinancialReport({ transactions, debts, currency, dateRan
             <div className="report-cover-heading">
               <span className="report-kicker">LEDGERLY · PERSONAL FINANCE</span>
               <h1 id="financial-report-title">{report.title}</h1>
-              <p>Statement period: {report.periodLabel}</p>
               <small>{formatNumber(report.transactionCount)} ledger entries · All amounts in {currency}</small>
             </div>
             <div className="report-kpis">

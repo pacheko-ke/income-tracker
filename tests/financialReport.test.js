@@ -47,7 +47,18 @@ test("summarizes selected-period cash flow, debt, fees, and source KPIs", () => 
   assert.equal(report.incomeBySource[0].name, "Salary");
   assert.equal(report.spendingByCategory.find((category) => category.name === "Debt payment costs")?.amount, 5);
   assert.equal(report.spendingByCategory.find((category) => category.name === "Transaction costs")?.amount, 3);
-  assert.equal(report.title, "M-Pesa Statement Analysis Report");
+  assert.equal(report.title, "Financial Report for 01/01/26 – 31/01/26");
   assert.equal("reportYear" in report, false);
   assert.equal("roadmap" in report, false);
+});
+
+test("uses the selected All time filter in the report title", () => {
+  const report = buildFinancialReport({
+    currency: "KES",
+    dateRangeBounds: { start: null, end: null },
+    transactions: [{ type: "Income", category: "Salary", amount: 100, date: "2026-01-01" }],
+    debts: [],
+  });
+
+  assert.equal(report.title, "Financial Report for All time");
 });

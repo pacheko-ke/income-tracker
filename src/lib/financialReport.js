@@ -111,13 +111,14 @@ export function buildFinancialReport({
   ].sort();
   const periodStart = dateRangeBounds.start || observedDates[0] || null;
   const periodEnd = dateRangeBounds.end || observedDates[observedDates.length - 1] || null;
-  const periodLabel = periodStart && periodEnd
-    ? `from ${formatDate(periodStart)} to ${formatDate(periodEnd)}`
-    : periodStart
-      ? `from ${formatDate(periodStart)} onward`
-      : periodEnd
-        ? `through ${formatDate(periodEnd)}`
-        : "No recorded transactions";
+  const periodLabelForTitle = dateRangeBounds.start && dateRangeBounds.end
+    ? `${formatDate(dateRangeBounds.start)} – ${formatDate(dateRangeBounds.end)}`
+    : dateRangeBounds.start
+      ? `From ${formatDate(dateRangeBounds.start)} onward`
+      : dateRangeBounds.end
+        ? `Through ${formatDate(dateRangeBounds.end)}`
+        : "All time";
+  const periodLabel = periodLabelForTitle;
 
   const incomeTransactions = reportTransactions.filter((transaction) => transaction.type === "Income");
   const expenseTransactions = reportTransactions.filter((transaction) => transaction.type === "Expense");
@@ -270,11 +271,8 @@ export function buildFinancialReport({
   const mpesaTracked = reportTransactions.some((transaction) =>
     /m-?pesa/i.test(`${transaction.paymentMethod ?? ""} ${transaction.name ?? ""}`),
   );
-  const periodLabelForTitle = periodStart && periodEnd
-    ? `${formatDate(periodStart)} – ${formatDate(periodEnd)}`
-    : periodLabel;
   return {
-    title: `${mpesaTracked ? "M-Pesa Statement Analysis" : "Personal Finance Analysis"} Report`,
+    title: `Financial Report for ${periodLabelForTitle}`,
     periodLabel,
     periodLabelForTitle,
     currency,
