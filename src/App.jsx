@@ -248,9 +248,9 @@ function getLedgerLoadError(error) {
   const message = error?.message || "";
   if (error?.code === "PGRST205"
     || ["public.transactions", "public.debts", "public.debt_payments", "public.recurring_expenses", "public.beneficiaries"].some((table) => message.includes(table) && message.includes("schema cache"))) {
-    return "The Supabase tables are missing or not visible yet. Run the latest supabase/schema.sql in the SQL Editor for the project configured in your environment, then retry.";
+    return "We couldn't open your financial data just now. Please try again, and contact support if the problem continues.";
   }
-  return message || "Unable to load your ledger.";
+  return "We couldn't connect to your ledger. Check your connection and try again.";
 }
 
 function formatCurrency(value, currency, compact = false) {
@@ -418,7 +418,10 @@ function App() {
         }
       })
       .catch((error) => {
-        if (active) setLedgerError(getLedgerLoadError(error));
+        if (active) {
+          console.error("Unable to load ledger:", error);
+          setLedgerError(getLedgerLoadError(error));
+        }
       })
       .finally(() => {
         if (active) setLedgerLoading(false);
@@ -1257,8 +1260,9 @@ function App() {
   if (ledgerError) {
     return (
       <AppNotice
-        title="Could not load your ledger"
+        title="Your financial data is temporarily unavailable"
         message={ledgerError}
+        error
         action={<button className="primary-button" onClick={() => setLedgerRetry((current) => current + 1)}>Try again</button>}
       />
     );
@@ -3684,10 +3688,10 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
   );
 }
 
-function AppNotice({ title, message, action, loading = false }) {
+function AppNotice({ title, message, action, loading = false, error = false }) {
   return (
     <main className="auth-page">
-      <section className="auth-card" aria-live="polite">
+      <section className={`auth-card app-notice-card ${error ? "error" : ""}`} aria-live={error ? "assertive" : "polite"} role={error ? "alert" : undefined}>
         <img src="/icon.svg" alt="" className="auth-logo" />
         {loading ? (
           <div className="ledger-loading-indicator" role="status">
@@ -3698,6 +3702,8 @@ function AppNotice({ title, message, action, loading = false }) {
           </div>
         ) : (
           <>
+            {error && <div className="app-notice-error-icon" aria-hidden="true"><AlertTriangle size={22} /></div>}
+            {error && <span className="app-notice-kicker">LEDGER STATUS</span>}
             <h1>{title}</h1>
             <p>{message}</p>
           </>

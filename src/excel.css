@@ -1052,6 +1052,12 @@ html[data-theme="dark"] .monthly-wrap-progress button.active { background: #9be8
 .auth-page { position: relative; display: grid; min-height: 100vh; place-items: center; overflow: hidden; padding: 24px; background: #f4f6f3; }
 .auth-page::before { position: absolute; top: -270px; right: -180px; width: 560px; height: 560px; border-radius: 50%; background: #e6eee6; content: ""; }
 .auth-card { position: relative; width: min(100%, 420px); padding: 38px; border: 1px solid #e5eae5; border-radius: 14px; background: #fff; box-shadow: 0 18px 55px rgba(29, 48, 35, .08); }
+.app-notice-card.error { overflow: hidden; border-top: 4px solid #d9955d; }
+.app-notice-error-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-top: 27px; border-radius: 15px; color: #b7743e; background: #fbf0e5; }
+.app-notice-kicker { display: block; margin-top: 17px; color: #a97951; font-size: 9px; font-weight: 700; letter-spacing: 1.15px; }
+.app-notice-card h1 { margin: 7px 0 8px; color: #26342b; font: 650 25px/1.2 "Manrope", sans-serif; letter-spacing: -.7px; }
+.app-notice-card .auth-actions { margin-top: 23px; }
+.app-notice-card .primary-button { min-height: 42px; padding: 0 19px; }
 .auth-brand { display: flex; align-items: center; gap: 10px; color: #293731; font: 650 15px "Manrope", sans-serif; }
 .auth-logo { display: block; width: 34px; height: 34px; }
 .ledger-loading-indicator { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 36px; margin-top: 20px; }
@@ -1089,7 +1095,11 @@ html[data-theme="dark"] .auth-page { background: #0d110e; }
 html[data-theme="dark"] .auth-page::before { background: #17231b; }
 html[data-theme="dark"] .auth-card { border-color: #344039; background: #121713; }
 html[data-theme="dark"] .auth-brand,
-html[data-theme="dark"] .auth-intro h1 { color: #e2e8e3; }
+html[data-theme="dark"] .auth-intro h1,
+html[data-theme="dark"] .app-notice-card h1 { color: #e2e8e3; }
+html[data-theme="dark"] .app-notice-card.error { border-top-color: #b67b46; }
+html[data-theme="dark"] .app-notice-error-icon { color: #e4ad77; background: #34291e; }
+html[data-theme="dark"] .app-notice-kicker { color: #e4ad77; }
 html[data-theme="dark"] .ledger-loading-dot { background: #76c493; }
 html[data-theme="dark"] .auth-card > p,
 html[data-theme="dark"] .auth-intro p,
