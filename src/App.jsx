@@ -52,6 +52,10 @@ import {
   allocateCostAcrossPayments,
   splitRecurringAmount,
 } from "./lib/recurringExpenses.js";
+import {
+  canEditTransactionAmounts,
+  hasTransactionAmountChanges,
+} from "./lib/transactionEditing.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import FinancialReport from "./FinancialReport.jsx";
 import {
@@ -134,7 +138,7 @@ const APP_TOUR_STEPS = [
   {
     page: "Transactions",
     title: "Track your transactions",
-    description: "Record income, expenses, and investments. You can edit transactions later, add transaction costs, and organize them with categories.",
+    description: "Record and organize income, expenses, and investments. Amounts and transaction costs can be changed for 24 hours after creation.",
   },
   {
     page: "Analytics",
@@ -878,22 +882,35 @@ function App() {
   }
 
   async function handleSaveTransaction(transaction) {
-    const isEditing = transactions.some((item) => item.id === transaction.id);
+    const existingTransaction = transactions.find((item) => item.id === transaction.id);
+    const isEditing = Boolean(existingTransaction);
+    if (existingTransaction
+      && hasTransactionAmountChanges(existingTransaction, transaction)
+      && !canEditTransactionAmounts(existingTransaction)) {
+      showToast("Amount and transaction cost can only be changed during the first 24 hours after creation.", "warning");
+      return;
+    }
+    const transactionToSave = {
+      ...transaction,
+      createdAt: existingTransaction
+        ? existingTransaction.createdAt ?? transaction.createdAt
+        : new Date().toISOString(),
+    };
     try {
-      const recurringGoal = goals.find((goal) => goal.id === transaction.goalId);
-      const allocations = !isEditing && transaction.type === "Investment" && recurringGoal?.recurringContribution
-        && transaction.amount > recurringGoal.contributionAmount
+      const recurringGoal = goals.find((goal) => goal.id === transactionToSave.goalId);
+      const allocations = !isEditing && transactionToSave.type === "Investment" && recurringGoal?.recurringContribution
+        && transactionToSave.amount > recurringGoal.contributionAmount
         ? splitRecurringAmount(
-          transaction.amount,
+          transactionToSave.amount,
           recurringGoal.contributionAmount,
-          transaction.date,
+          transactionToSave.date,
           recurringGoal.contributionFrequency,
         )
-        : [{ amount: transaction.amount, date: transaction.date }];
-      const allocationsWithCost = allocateCostAcrossPayments(transaction.cost, allocations);
+        : [{ amount: transactionToSave.amount, date: transactionToSave.date }];
+      const allocationsWithCost = allocateCostAcrossPayments(transactionToSave.cost, allocations);
       const transactionsToSave = allocationsWithCost.map((allocation, index) => ({
-        ...transaction,
-        id: index === 0 ? transaction.id : crypto.randomUUID(),
+        ...transactionToSave,
+        id: index === 0 ? transactionToSave.id : crypto.randomUUID(),
         amount: allocation.amount,
         date: allocation.date,
         cost: allocation.cost,
@@ -901,12 +918,12 @@ function App() {
       if (transactionsToSave.length > 1) {
         await saveTransactionsRecord(userId, transactionsToSave);
       } else {
-        await saveTransactionRecord(userId, transaction);
+        await saveTransactionRecord(userId, transactionsToSave[0]);
       }
 
-      const warning = getBudgetWarning(transaction, transactions, budgets);
+      const warning = getBudgetWarning(transactionToSave, transactions, budgets);
       setTransactions((current) => isEditing
-        ? current.map((item) => item.id === transaction.id ? transaction : item)
+        ? current.map((item) => item.id === transactionToSave.id ? transactionsToSave[0] : item)
         : [...transactionsToSave, ...current]);
       closeTransactionModal();
       showToast(
@@ -934,7 +951,7 @@ function App() {
 
   async function handleImportPayslipTransactions(importedTransactions) {
     const results = await Promise.allSettled(importedTransactions.map(async (transaction) => {
-      const ledgerTransaction = { ...transaction };
+      const ledgerTransaction = { ...transaction, createdAt: new Date().toISOString() };
       const debtPayment = ledgerTransaction.debtPayment;
       delete ledgerTransaction.debtPayment;
       delete ledgerTransaction.debtId;
@@ -956,6 +973,7 @@ function App() {
         amount: debtPayment.interestAmount,
         cost: 0,
         date: debtPayment.date,
+        createdAt: new Date().toISOString(),
         note: debtPayment.note,
         isPersonTransfer: false,
         person: "",
@@ -1030,6 +1048,7 @@ function App() {
     }
     try {
       await recordRecurringExpensePaymentsRecord(userId, payment.allocations);
+      const createdAt = new Date().toISOString();
       const transactionsToAdd = payment.allocations.map((allocation) => ({
         id: allocation.id,
         name: expense.name,
@@ -1038,6 +1057,7 @@ function App() {
         amount: allocation.amount,
         cost: allocation.cost,
         date: allocation.date,
+        createdAt,
         note: allocation.note || expense.note || "",
         isPersonTransfer: false,
         person: "",
@@ -1200,6 +1220,7 @@ function App() {
           amount: debt.processingFee,
           cost: 0,
           date: debt.originationDate,
+          createdAt: new Date().toISOString(),
           note: `Loan processing fee · ${debt.counterparty}`,
           isPersonTransfer: false,
           person: "",
@@ -1242,6 +1263,7 @@ function App() {
         amount: payment.interestAmount,
         cost: payment.paymentCost ?? 0,
         date: payment.date,
+        createdAt: new Date().toISOString(),
         note: payment.note,
         isPersonTransfer: false,
         person: "",
@@ -1257,6 +1279,7 @@ function App() {
         amount: payment.paymentCost,
         cost: 0,
         date: payment.date,
+        createdAt: new Date().toISOString(),
         note: payment.note,
         isPersonTransfer: false,
         person: "",
@@ -3611,6 +3634,7 @@ function PayslipImportModal({ categories, debts, goals, transactions, onClose, o
 
 function TransactionModal({ transaction, initialValues = {}, beneficiaries = [], savedBeneficiaries = [], onSaveBeneficiary, onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
   const initialType = transaction?.type ?? initialValues.type ?? "Expense";
+  const amountCostEditable = !transaction || canEditTransactionAmounts(transaction);
   const [type, setType] = useState(initialType);
   const [name, setName] = useState(transaction?.name ?? initialValues.name ?? "");
   const [amount, setAmount] = useState(transaction ? String(transaction.amount) : initialValues.amount ?? "");
@@ -3703,6 +3727,7 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
         paymentMethod: paymentMethod.trim(),
         reference: reference.trim(),
         recurringExpenseId: transaction?.recurringExpenseId ?? "",
+        createdAt: transaction?.createdAt,
       });
     } finally {
       setIsSaving(false);
@@ -3722,10 +3747,11 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
           </div>
           <label className="form-label">Name<input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder={type === "Expense" ? "e.g. Weekly groceries" : type === "Income" ? "e.g. Monthly salary" : "e.g. NSSF or index fund contribution"} /></label>
           <div className="form-row form-row-three">
-            <label className="form-label">Amount <span className="field-currency">{currency}</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></div></label>
-            <label className="form-label">Transaction cost <span className="optional-label">Optional</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0" step="0.01" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" /></div></label>
+            <label className="form-label">Amount <span className="field-currency">{currency}</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" disabled={!amountCostEditable} /></div></label>
+            <label className="form-label">Transaction cost <span className="optional-label">Optional</span><div className="amount-input-wrap"><span>{new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((part) => part.type === "currency")?.value}</span><input type="number" min="0" step="0.01" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" disabled={!amountCostEditable} /></div></label>
             <label className="form-label">Date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
           </div>
+          {transaction && !amountCostEditable && <p className="transaction-edit-restriction" role="note">Amount and transaction cost can only be changed during the first 24 hours after creation.</p>}
           <div className="form-label">
             <span>Category</span>
             <div className="category-select-row">

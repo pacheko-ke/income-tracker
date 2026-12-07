@@ -1290,3 +1290,15 @@ html[data-theme="dark"] .monthly-wrap-slide.category { background: #32232a; }
 html[data-theme="dark"] .recharts-cartesian-axis-tick-value {
   fill: #b6c2b9 !important;
 }
+
+.transaction-edit-restriction {
+  margin: -5px 0 12px;
+  color: #778279;
+  font-size: 10px;
+  line-height: 1.45;
+}
+.amount-input-wrap input:disabled {
+  cursor: not-allowed;
+  opacity: .7;
+}
+html[data-theme="dark"] .transaction-edit-restriction { color: #b6c2b9; }

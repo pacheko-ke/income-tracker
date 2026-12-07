@@ -72,6 +72,7 @@ async function loadRemoteLedger(userId) {
       amount: Number(row.amount),
       cost: Number(row.cost),
       date: row.transaction_date,
+      createdAt: row.created_at,
       note: row.note ?? "",
       isPersonTransfer: row.is_person_transfer,
       person: row.person ?? "",
@@ -186,6 +187,7 @@ function transactionRow(userId, transaction) {
     recurring_expense_id: transaction.recurringExpenseId || null,
     payment_method: transaction.paymentMethod ?? "",
     reference: transaction.reference ?? "",
+    ...(transaction.createdAt ? { created_at: transaction.createdAt } : {}),
   };
 }
 

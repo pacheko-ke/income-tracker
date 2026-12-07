@@ -38,6 +38,27 @@ create table if not exists public.transactions (
   created_at timestamptz not null default now()
 );
 
+create or replace function public.restrict_transaction_amount_edits()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.created_at := old.created_at;
+
+  if (new.amount is distinct from old.amount or new.cost is distinct from old.cost)
+    and now() >= old.created_at + interval '24 hours' then
+    raise exception 'Transaction amount and cost can only be edited within 24 hours of creation';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists transactions_restrict_amount_edits on public.transactions;
+create trigger transactions_restrict_amount_edits
+before update on public.transactions
+for each row execute function public.restrict_transaction_amount_edits();
+
 create table if not exists public.beneficiaries (
   user_id uuid not null references auth.users (id) on delete cascade,
   name text not null check (length(trim(name)) > 0),

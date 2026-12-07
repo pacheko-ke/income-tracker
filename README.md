@@ -8,6 +8,8 @@ The Overview, Transactions, and Analytics date filters include 30-day, 90-day, y
 
 After your ledger has loaded online once, Ledgerly keeps a per-account copy in this browser and lets you view and update it offline. Offline changes are queued on this device and sync automatically when the connection returns while Ledgerly is open, or the next time you open it. The first sign-in and initial ledger download require internet access.
 
+Transaction details remain editable, but amounts and transaction costs can only be changed during the first 24 hours after creation. This limit is enforced in the app and by the database; run the latest `supabase/schema.sql` to apply the database rule.
+
 On the Overview sheet, choose **Generate report** to preview a seven-section financial analysis for the selected date range, including spending categories, largest payees, and the top five person-to-person recipients. Use **Print / Save PDF** in the preview to save or print the report. It summarizes recorded ledger transactions and debt repayments; credit activity is identified from transaction text, so unrecorded or untagged activity may be missing.
 
 ## Set up Supabase
