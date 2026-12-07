@@ -546,6 +546,8 @@ html[data-theme="dark"] .type-badge.income {
   color: #a4e9b7;
   background: #244b34;
 }
+html[data-theme="dark"] .transfer-empty > strong { color: #edf3ef; }
+html[data-theme="dark"] .transfer-empty > span { color: #b6c2b9; }
 html[data-theme="dark"] .amount-cell { color: #d3ddd5 !important; }
 html[data-theme="dark"] .amount-cell.income { color: #a4e9b7 !important; }
 html[data-theme="dark"] .amount-cell.investment { color: #c3b4f2 !important; }
@@ -1174,4 +1176,117 @@ html[data-theme="dark"] .type-tab.selected.investment {
   color: #c3b4f2;
   background: #302940;
   box-shadow: none;
+}
+
+html[data-theme="dark"] .custom-date-range label {
+  border-color: #344039;
+  background: #1a211d;
+}
+html[data-theme="dark"] .custom-date-range label > span { color: #aab5ad; }
+html[data-theme="dark"] .custom-date-range input { color: #dfe7e1; }
+
+html[data-theme="dark"] .offline-sync-banner {
+  border-color: #344039;
+  color: #b7e5c1;
+  background: #1c3024;
+}
+html[data-theme="dark"] .offline-sync-banner button {
+  border-color: #49624e;
+  color: #b7e5c1;
+  background: #202923;
+}
+html[data-theme="dark"] .offline-sync-banner.warning {
+  border-color: #5a492b;
+  color: #f0d9a8;
+  background: #332b1c;
+}
+html[data-theme="dark"] .offline-sync-banner.warning button {
+  border-color: #67522e;
+  color: #f0d9a8;
+  background: #24231d;
+}
+
+html[data-theme="dark"] .change-pill.positive {
+  color: #9be8b0;
+  background: #1f3326;
+}
+html[data-theme="dark"] .change-pill.negative {
+  color: #f28a80;
+  background: #3a2522;
+}
+
+html[data-theme="dark"] .summary-icon.coral,
+html[data-theme="dark"] .transaction-icon.expense {
+  color: #f28a80;
+  background: #382522;
+}
+html[data-theme="dark"] .summary-icon.purple,
+html[data-theme="dark"] .transaction-icon.investment {
+  color: #c3b4f2;
+  background: #302940;
+}
+html[data-theme="dark"] .summary-icon.blue {
+  color: #9fc9ee;
+  background: #253448;
+}
+html[data-theme="dark"] .transaction-icon.income {
+  color: #a4e9b7;
+  background: #244b34;
+}
+
+html[data-theme="dark"] .type-badge.expense {
+  color: #f2a597;
+  background: #382522;
+}
+html[data-theme="dark"] .type-badge.investment {
+  color: #c3b4f2;
+  background: #302940;
+}
+html[data-theme="dark"] .empty-chart strong,
+html[data-theme="dark"] .empty-transactions strong { color: #edf3ef; }
+html[data-theme="dark"] .empty-chart > span,
+html[data-theme="dark"] .empty-transactions > span { color: #b6c2b9; }
+
+html[data-theme="dark"] .spending-item-top { color: #b6c2b9; }
+html[data-theme="dark"] .spending-item-top strong { color: #edf3ef; }
+html[data-theme="dark"] .spending-track { background: #303b33; }
+html[data-theme="dark"] .person-transfer-toggle { color: #b6c2b9; }
+html[data-theme="dark"] .linked-transaction-indicator { color: #9be8b0; }
+
+html[data-theme="dark"] .payslip-file-row,
+html[data-theme="dark"] .payslip-entry {
+  border-color: #344039;
+  background: #171e19;
+}
+html[data-theme="dark"] .payslip-file-row strong,
+html[data-theme="dark"] .payslip-entry-heading,
+html[data-theme="dark"] .payslip-entry-heading > span { color: #dfe7e1; }
+html[data-theme="dark"] .payslip-file-row span,
+html[data-theme="dark"] .payslip-message { color: #b6c2b9; }
+html[data-theme="dark"] .payslip-reconciliation,
+html[data-theme="dark"] .payslip-loan-preview {
+  border-color: #344a39;
+  color: #b7e5c1;
+  background: #1c3024;
+}
+html[data-theme="dark"] .payslip-reconciliation.warning,
+html[data-theme="dark"] .payslip-loan-preview.warning {
+  border-color: #5a492b;
+  color: #f0d9a8;
+  background: #332b1c;
+}
+html[data-theme="dark"] .payslip-entry-select small { color: #f0c36b; }
+
+html[data-theme="dark"] .monthly-wrap-slide { background: #1a211d; }
+html[data-theme="dark"] .monthly-wrap-slide.positive { background: #302b1d; }
+html[data-theme="dark"] .monthly-wrap-slide.negative,
+html[data-theme="dark"] .monthly-wrap-slide.categories { background: #1d2933; }
+html[data-theme="dark"] .monthly-wrap-slide.income { background: #1c3024; }
+html[data-theme="dark"] .monthly-wrap-slide.spending,
+html[data-theme="dark"] .monthly-wrap-slide.expense { background: #33231f; }
+html[data-theme="dark"] .monthly-wrap-slide.invested { background: #28243a; }
+html[data-theme="dark"] .monthly-wrap-slide.category { background: #32232a; }
+
+html[data-theme="dark"] .recharts-cartesian-axis-tick-value {
+  fill: #b6c2b9 !important;
 }
