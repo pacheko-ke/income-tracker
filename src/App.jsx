@@ -59,6 +59,7 @@ import {
   deleteHolding as deleteHoldingRecord,
   loadLedger,
   saveBudget as saveBudgetRecord,
+  saveBeneficiary as saveBeneficiaryRecord,
   saveCategory as saveCategoryRecord,
   saveCurrency,
   saveDebt as saveDebtRecord,
@@ -246,7 +247,7 @@ function readStoredData(key, fallback) {
 function getLedgerLoadError(error) {
   const message = error?.message || "";
   if (error?.code === "PGRST205"
-    || ["public.transactions", "public.debts", "public.debt_payments", "public.recurring_expenses"].some((table) => message.includes(table) && message.includes("schema cache"))) {
+    || ["public.transactions", "public.debts", "public.debt_payments", "public.recurring_expenses", "public.beneficiaries"].some((table) => message.includes(table) && message.includes("schema cache"))) {
     return "The Supabase tables are missing or not visible yet. Run the latest supabase/schema.sql in the SQL Editor for the project configured in your environment, then retry.";
   }
   return message || "Unable to load your ledger.";
@@ -278,6 +279,7 @@ function App() {
   const [holdings, setHoldings] = useState([]);
   const [debts, setDebts] = useState([]);
   const [recurringExpenses, setRecurringExpenses] = useState([]);
+  const [savedBeneficiaries, setSavedBeneficiaries] = useState([]);
   const [currency, setCurrency] = useState("KES");
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
@@ -372,6 +374,7 @@ function App() {
       setHoldings([]);
       setDebts([]);
       setRecurringExpenses([]);
+      setSavedBeneficiaries([]);
       setCurrency("KES");
       setLedgerLoadedUserId(null);
       setActivePage("Overview");
@@ -392,6 +395,7 @@ function App() {
     setHoldings([]);
     setDebts([]);
     setRecurringExpenses([]);
+    setSavedBeneficiaries([]);
     loadLedger(userId)
       .then((ledger) => {
         if (!active) return;
@@ -402,6 +406,7 @@ function App() {
         setHoldings(ledger.holdings);
         setDebts(ledger.debts);
         setRecurringExpenses(ledger.recurringExpenses);
+        setSavedBeneficiaries(ledger.beneficiaries);
         setCurrency(ledger.currency);
         setLedgerLoadedUserId(userId);
         const tourStorageKey = `ledgerly-app-tour:${userId}`;
@@ -798,6 +803,7 @@ function App() {
       } else {
         await saveTransactionRecord(userId, transaction);
       }
+
       const warning = getBudgetWarning(transaction, transactions, budgets);
       setTransactions((current) => isEditing
         ? current.map((item) => item.id === transaction.id ? transaction : item)
@@ -816,6 +822,14 @@ function App() {
     } catch (error) {
       showOperationError(isEditing ? "Could not update transaction" : "Could not save transaction", error);
     }
+  }
+
+  async function handleSaveBeneficiary(name) {
+    const saved = await saveBeneficiaryRecord(userId, name);
+    setSavedBeneficiaries((current) => current.some((item) => item.toLowerCase() === saved.name.toLowerCase())
+      ? current
+      : [...current, saved.name].sort((left, right) => left.localeCompare(right)));
+    showToast("Beneficiary saved");
   }
 
   async function handleImportPayslipTransactions(importedTransactions) {
@@ -1463,7 +1477,7 @@ function App() {
         </div>
       </main>
 
-      {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} beneficiaries={[...new Set(transactions.filter((item) => item.isPersonTransfer && item.person?.trim()).map((item) => item.person.trim()))]} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
+      {modalOpen && <TransactionModal transaction={transactionToEdit} initialValues={transactionInitialValues} beneficiaries={[...new Set([...savedBeneficiaries, ...transactions.filter((item) => item.isPersonTransfer && item.person?.trim()).map((item) => item.person.trim())])]} savedBeneficiaries={savedBeneficiaries} onSaveBeneficiary={handleSaveBeneficiary} onClose={closeTransactionModal} onSave={handleSaveTransaction} onAddCategory={addCategory} onCreateGoal={() => setGoalModal({})} categories={categoryOptions} goals={goals} currency={currency} />}
       {payslipImportOpen && <PayslipImportModal categories={categoryOptions} debts={debts} goals={goals} transactions={transactions} onClose={() => setPayslipImportOpen(false)} onCreateGoal={() => setGoalModal({})} onRead={readPayslipPdf} onSave={handleImportPayslipTransactions} currency={currency} />}
       {budgetModal && <BudgetModal budget={budgetModal} categories={availableBudgetCategories} currency={currency} onClose={() => setBudgetModal(null)} onSave={handleSaveBudget} />}
       {goalModal && <GoalModal goal={goalModal} currency={currency} transactions={eligibleGoalTransactions} onClose={() => setGoalModal(null)} onSave={handleSaveGoal} />}
@@ -3484,7 +3498,7 @@ function PayslipImportModal({ categories, debts, goals, transactions, onClose, o
   );
 }
 
-function TransactionModal({ transaction, initialValues = {}, beneficiaries = [], onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
+function TransactionModal({ transaction, initialValues = {}, beneficiaries = [], savedBeneficiaries = [], onSaveBeneficiary, onClose, onSave, onAddCategory, onCreateGoal, categories, goals, currency }) {
   const initialType = transaction?.type ?? initialValues.type ?? "Expense";
   const [type, setType] = useState(initialType);
   const [name, setName] = useState(transaction?.name ?? initialValues.name ?? "");
@@ -3496,6 +3510,8 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
   const [error, setError] = useState("");
   const [isPersonTransfer, setIsPersonTransfer] = useState(transaction?.isPersonTransfer ?? false);
   const [person, setPerson] = useState(transaction?.person ?? "");
+  const [beneficiaryError, setBeneficiaryError] = useState("");
+  const [isSavingBeneficiary, setIsSavingBeneficiary] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState(transaction?.paymentMethod ?? "");
   const [reference, setReference] = useState(transaction?.reference ?? "");
   const [goalId, setGoalId] = useState(transaction?.goalId ?? initialValues.goalId ?? "");
@@ -3518,6 +3534,19 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
     if (result.error) {
       setCategoryError(result.error);
       return;
+    }
+
+    async function saveBeneficiary() {
+      if (!person.trim()) return;
+      setIsSavingBeneficiary(true);
+      setBeneficiaryError("");
+      try {
+        await onSaveBeneficiary(person.trim());
+      } catch (saveError) {
+        setBeneficiaryError(`Could not save beneficiary: ${saveError.message || String(saveError)}`);
+      } finally {
+        setIsSavingBeneficiary(false);
+      }
     }
     setCategory(result.category);
     setNewCategory("");
@@ -3598,7 +3627,24 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
           {type !== "Investment" && (
             <div className="form-label transfer-fields">
               <label className="person-transfer-toggle"><input type="checkbox" checked={isPersonTransfer} onChange={(event) => { setIsPersonTransfer(event.target.checked); setError(""); }} /><span>Person-to-person transfer</span></label>
-              {isPersonTransfer && <label className="person-field">Beneficiary<input list="transaction-beneficiaries" value={person} onChange={(event) => { setPerson(event.target.value); setError(""); }} placeholder="Who was this sent to or received from?" /><datalist id="transaction-beneficiaries">{beneficiaries.map((beneficiary) => <option key={beneficiary} value={beneficiary} />)}</datalist></label>}
+              {isPersonTransfer && (
+                <div className="person-field">
+                  <label htmlFor="transaction-beneficiary">Beneficiary</label>
+                  <div className="beneficiary-input-row">
+                    <input id="transaction-beneficiary" list="transaction-beneficiaries" value={person} onChange={(event) => { setPerson(event.target.value); setBeneficiaryError(""); setError(""); }} placeholder="Who was this sent to or received from?" />
+                    <datalist id="transaction-beneficiaries">{beneficiaries.map((beneficiary) => <option key={beneficiary} value={beneficiary} />)}</datalist>
+                    <button
+                      type="button"
+                      className="secondary-button beneficiary-save-button"
+                      onClick={saveBeneficiary}
+                      disabled={!person.trim() || isSavingBeneficiary || savedBeneficiaries.some((beneficiary) => beneficiary.toLowerCase() === person.trim().toLowerCase())}
+                    >
+                      {isSavingBeneficiary ? "Saving…" : savedBeneficiaries.some((beneficiary) => beneficiary.toLowerCase() === person.trim().toLowerCase()) ? "Saved" : "Save beneficiary"}
+                    </button>
+                  </div>
+                  {beneficiaryError && <div className="form-error category-error" role="alert">{beneficiaryError}</div>}
+                </div>
+              )}
             </div>
           )}
           {type === "Investment" && (

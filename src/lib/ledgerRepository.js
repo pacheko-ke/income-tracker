@@ -12,7 +12,7 @@ function unwrap(result) {
 
 export async function loadLedger(userId) {
   const db = client();
-  const [transactions, budgets, goals, holdings, debts, debtPayments, categories, recurringExpenses, profile] = await Promise.all([
+  const [transactions, budgets, goals, holdings, debts, debtPayments, categories, recurringExpenses, profile, beneficiaries] = await Promise.all([
     db.from("transactions").select("*").eq("user_id", userId).order("transaction_date", { ascending: false }),
     db.from("budgets").select("*").eq("user_id", userId),
     db.from("goals").select("*").eq("user_id", userId),
@@ -22,6 +22,7 @@ export async function loadLedger(userId) {
     db.from("custom_categories").select("*").eq("user_id", userId).order("name"),
     db.from("recurring_expenses").select("*").eq("user_id", userId).order("due_date"),
     db.from("profiles").select("currency").eq("user_id", userId).maybeSingle(),
+    db.from("beneficiaries").select("name").eq("user_id", userId).order("name"),
   ]);
   const transactionRows = unwrap(transactions);
   const budgetRows = unwrap(budgets);
@@ -32,6 +33,7 @@ export async function loadLedger(userId) {
   const categoryRows = unwrap(categories);
   const recurringExpenseRows = unwrap(recurringExpenses);
   const profileRow = unwrap(profile);
+  const beneficiaryRows = unwrap(beneficiaries);
   const customCategories = { Expense: [], Income: [], Investment: [] };
   const paymentsByDebtId = new Map();
 
@@ -123,6 +125,7 @@ export async function loadLedger(userId) {
       note: row.note ?? "",
       emailReminder: row.email_reminder ?? true,
     })),
+    beneficiaries: beneficiaryRows.map((row) => row.name),
     customCategories,
     currency: profileRow?.currency ?? "KES",
   };
@@ -299,4 +302,13 @@ export async function saveCurrency(userId, currency) {
     user_id: userId,
     currency,
   }));
+}
+
+export async function saveBeneficiary(userId, name) {
+  const normalizedName = name.trim();
+  if (!normalizedName) throw new Error("Enter a beneficiary name.");
+  return unwrap(await client().from("beneficiaries").upsert({
+    user_id: userId,
+    name: normalizedName,
+  }, { onConflict: "user_id,name" }).select("name").single());
 }

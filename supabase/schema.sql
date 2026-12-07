@@ -38,6 +38,13 @@ create table if not exists public.transactions (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.beneficiaries (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  name text not null check (length(trim(name)) > 0),
+  created_at timestamptz not null default now(),
+  primary key (user_id, name)
+);
+
 create table if not exists public.recurring_expenses (
   id uuid primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -192,6 +199,7 @@ create unique index if not exists transactions_debt_processing_fee_unique
 alter table public.profiles enable row level security;
 alter table public.goals enable row level security;
 alter table public.transactions enable row level security;
+alter table public.beneficiaries enable row level security;
 alter table public.budgets enable row level security;
 alter table public.holdings enable row level security;
 alter table public.debts enable row level security;
@@ -268,6 +276,12 @@ create policy "Users manage their own transactions"
     )
   );
 
+drop policy if exists "Users manage their own beneficiaries" on public.beneficiaries;
+create policy "Users manage their own beneficiaries"
+  on public.beneficiaries for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
 drop policy if exists "Users manage their own budgets" on public.budgets;
 create policy "Users manage their own budgets"
   on public.budgets for all to authenticated
@@ -313,6 +327,7 @@ revoke delete on public.goals from public, anon, authenticated;
 grant select, insert, update, delete on public.recurring_expenses to authenticated;
 revoke delete on public.transactions from authenticated;
 grant select, insert, update on public.transactions to authenticated;
+grant select, insert, update, delete on public.beneficiaries to authenticated;
 grant select, insert, update, delete on public.budgets to authenticated;
 grant select, insert, update, delete on public.holdings to authenticated;
 grant select, insert, update on public.debts to authenticated;
