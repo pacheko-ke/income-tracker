@@ -1,8 +1,18 @@
-const CACHE_NAME = "ledgerly-v5";
+const CACHE_NAME = "ledgerly-v6";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(APP_SHELL);
+    const appShell = await cache.match("/");
+    const html = await appShell.text();
+    const assets = [...html.matchAll(/(?:src|href)=["']([^"']+\.(?:js|css))(?:\?[^"']*)?["']/g)]
+      .map((match) => new URL(match[1], self.location.origin))
+      .filter((url) => url.origin === self.location.origin)
+      .map((url) => url.href);
+    await Promise.all(assets.map((asset) => cache.add(asset)));
+  })());
   self.skipWaiting();
 });
 

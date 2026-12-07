@@ -566,6 +566,7 @@ declare
   v_amortization_method text;
   v_paid_principal numeric;
   v_transaction_id uuid;
+  v_existing_payment public.debt_payments%rowtype;
 begin
   if auth.uid() is null then
     raise exception 'Authentication is required';
@@ -575,8 +576,33 @@ begin
     or p_principal_amount is null or p_principal_amount < 0
     or p_interest_amount is null or p_interest_amount < 0
     or p_payment_cost is null or p_payment_cost < 0
+    or p_payment_date is null
     or p_principal_amount + p_interest_amount <= 0 then
     raise exception 'Enter a positive payment amount';
+  end if;
+
+  select * into v_existing_payment
+  from public.debt_payments
+  where id = p_id;
+  if found then
+    if v_existing_payment.user_id is distinct from auth.uid()
+      or v_existing_payment.debt_id is distinct from p_debt_id
+      or v_existing_payment.installment_number is distinct from p_installment_number
+      or v_existing_payment.principal_amount is distinct from p_principal_amount
+      or v_existing_payment.interest_amount is distinct from p_interest_amount
+      or v_existing_payment.payment_cost is distinct from p_payment_cost
+      or v_existing_payment.payment_method is distinct from coalesce(p_payment_method, '')
+      or v_existing_payment.reference is distinct from coalesce(p_reference, '')
+      or v_existing_payment.payment_date is distinct from p_payment_date
+      or v_existing_payment.note is distinct from coalesce(p_note, '') then
+      raise exception 'Payment ID is already in use for a different payment';
+    end if;
+
+    select id into v_transaction_id
+    from public.transactions
+    where debt_payment_id = p_id and user_id = auth.uid()
+    limit 1;
+    return v_transaction_id;
   end if;
 
   select user_id, direction, loan_type, name, principal, term_months, due_date, annual_interest_rate, amortization_method
@@ -658,6 +684,7 @@ set search_path = public
 as $$
 declare
   v_expense public.recurring_expenses%rowtype;
+  v_existing_transaction_id uuid;
 begin
   if auth.uid() is null then
     raise exception 'Authentication is required';
@@ -672,6 +699,31 @@ begin
   for update;
   if not found then
     raise exception 'Recurring expense does not belong to the authenticated user';
+  end if;
+
+  select id into v_existing_transaction_id
+  from public.transactions
+  where id = p_id and user_id = auth.uid();
+  if found then
+    if exists (
+      select 1
+      from public.transactions
+      where id = p_id
+        and user_id = auth.uid()
+        and name = v_expense.name
+        and category = v_expense.category
+        and type = 'Expense'
+        and amount = p_amount
+        and cost = 0
+        and transaction_date = p_payment_date
+        and coalesce(note, '') = coalesce(p_note, v_expense.note)
+        and recurring_expense_id = v_expense.id
+        and payment_method = coalesce(p_payment_method, '')
+        and reference = coalesce(p_reference, '')
+    ) then
+      return p_id;
+    end if;
+    raise exception 'Payment ID is already in use for a different payment';
   end if;
 
   insert into public.transactions (
@@ -721,6 +773,8 @@ declare
   v_payment_count integer;
   v_index integer;
   v_due_date date;
+  v_existing_count integer;
+  v_matching_count integer;
 begin
   if auth.uid() is null then
     raise exception 'Authentication is required';
@@ -756,6 +810,44 @@ begin
     from jsonb_to_recordset(p_payments) as payment(id uuid)
   ) <> jsonb_array_length(p_payments) then
     raise exception 'Every payment must have a unique ID';
+  end if;
+
+  select count(*) into v_existing_count
+  from public.transactions transaction_row
+  where transaction_row.user_id = auth.uid()
+    and transaction_row.id in (
+      select payment.id
+      from jsonb_to_recordset(p_payments) as payment(id uuid)
+    );
+  if v_existing_count > 0 then
+    select count(*) into v_matching_count
+    from public.transactions transaction_row
+    join jsonb_to_recordset(p_payments) as payment(
+      id uuid,
+      amount numeric,
+      cost numeric,
+      payment_date date,
+      payment_method text,
+      reference text,
+      note text
+    ) on transaction_row.id = payment.id
+    where transaction_row.user_id = auth.uid()
+      and transaction_row.name = v_expense.name
+      and transaction_row.category = v_expense.category
+      and transaction_row.type = 'Expense'
+      and transaction_row.amount = payment.amount
+      and transaction_row.cost = coalesce(payment.cost, 0)
+      and transaction_row.transaction_date = payment.payment_date
+      and coalesce(transaction_row.note, '') = coalesce(payment.note, v_expense.note)
+      and transaction_row.recurring_expense_id = v_expense.id
+      and transaction_row.payment_method = coalesce(payment.payment_method, '')
+      and transaction_row.reference = coalesce(payment.reference, '');
+
+    if v_existing_count <> jsonb_array_length(p_payments)
+      or v_matching_count <> jsonb_array_length(p_payments) then
+      raise exception 'Payment IDs are already in use for different payments';
+    end if;
+    return v_expense.due_date;
   end if;
 
   insert into public.transactions (

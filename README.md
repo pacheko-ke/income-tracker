@@ -4,13 +4,15 @@ Ledgerly - Personal Finance is a React/Vite finance tracker. User data is stored
 
 The Overview, Transactions, and Analytics date filters include 30-day, 90-day, year-to-date, all-time, and custom From–To ranges. The default is the past 30 calendar days. Dates in the ledger display as `DD/MM/YY`.
 
+After your ledger has loaded online once, Ledgerly keeps a per-account copy in this browser and lets you view and update it offline. Offline changes are queued on this device and sync automatically when the connection returns while Ledgerly is open, or the next time you open it. The first sign-in and initial ledger download require internet access.
+
 On the Overview sheet, choose **Generate report** to preview a seven-section financial analysis for the selected date range, including spending categories, largest payees, and the top five person-to-person recipients. Use **Print / Save PDF** in the preview to save or print the report. It summarizes recorded ledger transactions and debt repayments; credit activity is identified from transaction text, so unrecorded or untagged activity may be missing.
 
 ## Set up Supabase
 
 1. Create a Supabase project.
 2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql).
-   Re-run the latest version of this file after app updates that add database tables or functions; it is written to apply safely to an existing Ledgerly schema.
+   Re-run the latest version of this file after app updates that add or update database tables or functions; it is written to apply safely to an existing Ledgerly schema. The offline payment queue relies on the current retry-safe payment functions in this file.
 3. In Supabase Auth URL settings, allow your local URL (`http://localhost:5173`) and your deployed Vercel URL as redirect URLs.
 4. To enable Google sign-in, enable the Google provider under Supabase Auth providers. Create a Google OAuth web client and add the callback URL shown by Supabase (usually `https://<project-ref>.supabase.co/auth/v1/callback`) as an authorized redirect URI in Google Cloud. Enter the Google client ID and secret in Supabase—not in this frontend or Vercel.
 5. Copy the project URL and anon/publishable key from Supabase project API settings.

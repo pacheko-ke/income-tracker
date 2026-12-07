@@ -1,4 +1,13 @@
 import { supabase } from "./supabase.js";
+import {
+  enqueueLedgerOperation,
+  getLedgerSnapshot,
+  getPendingLedgerOperationCount,
+  getPendingLedgerOperations,
+  isNetworkFailure,
+  removePendingLedgerOperation,
+  saveLedgerSnapshot,
+} from "./offlineLedger.js";
 
 function client() {
   if (!supabase) throw new Error("Supabase is not configured.");
@@ -10,7 +19,7 @@ function unwrap(result) {
   return result.data;
 }
 
-export async function loadLedger(userId) {
+async function loadRemoteLedger(userId) {
   const db = client();
   const [transactions, budgets, goals, holdings, debts, debtPayments, categories, recurringExpenses, profile, beneficiaries] = await Promise.all([
     db.from("transactions").select("*").eq("user_id", userId).order("transaction_date", { ascending: false }),
@@ -131,6 +140,33 @@ export async function loadLedger(userId) {
   };
 }
 
+function isOnline() {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
+}
+
+export async function loadLedger(userId) {
+  if (!isOnline()) {
+    const cachedLedger = await getLedgerSnapshot(userId);
+    if (!cachedLedger) throw new Error("No saved ledger is available offline.");
+    return { ...cachedLedger, isOffline: true };
+  }
+
+  try {
+    const ledger = await loadRemoteLedger(userId);
+    try {
+      await saveLedgerSnapshot(userId, ledger);
+    } catch (error) {
+      console.error("Could not save an offline ledger snapshot:", error);
+    }
+    return { ...ledger, isOffline: false };
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    const cachedLedger = await getLedgerSnapshot(userId);
+    if (cachedLedger) return { ...cachedLedger, isOffline: true };
+    throw error;
+  }
+}
+
 function transactionRow(userId, transaction) {
   return {
     id: transaction.id,
@@ -153,162 +189,239 @@ function transactionRow(userId, transaction) {
   };
 }
 
-export async function saveTransaction(userId, transaction) {
-  return unwrap(await client().from("transactions").upsert(transactionRow(userId, transaction)));
+async function executeOnlineOperation(kind, userId, payload) {
+  const db = client();
+  switch (kind) {
+    case "saveTransaction":
+      return unwrap(await db.from("transactions").upsert(transactionRow(userId, payload.transaction)));
+    case "saveTransactions":
+      return unwrap(await db.from("transactions").upsert(payload.transactions.map((transaction) => transactionRow(userId, transaction))));
+    case "saveBudget":
+      return unwrap(await db.from("budgets").upsert({
+        id: payload.budget.id,
+        user_id: userId,
+        category: payload.budget.category,
+        amount_limit: payload.budget.limit,
+      }));
+    case "deleteBudget":
+      unwrap(await db.from("budgets").delete().eq("user_id", userId).eq("id", payload.id));
+      return undefined;
+    case "saveGoal": {
+      const { goal } = payload;
+      return unwrap(await db.rpc("save_goal", {
+        p_id: goal.id,
+        p_name: goal.name,
+        p_target: goal.target,
+        p_transaction_ids: goal.transactionIds,
+        p_recurring_contribution: goal.recurringContribution ?? false,
+        p_contribution_amount: goal.recurringContribution ? goal.contributionAmount : null,
+        p_contribution_frequency: goal.contributionFrequency ?? "monthly",
+        p_archived: goal.archived ?? false,
+        p_is_regular_savings: goal.isRegularSavings ?? false,
+      }));
+    }
+    case "saveHolding": {
+      const { holding } = payload;
+      return unwrap(await db.from("holdings").upsert({
+        id: holding.id,
+        user_id: userId,
+        name: holding.name,
+        symbol: holding.symbol ?? "",
+        category: holding.category,
+        units: holding.units,
+        cost_basis: holding.costBasis,
+        current_value: holding.currentValue,
+      }));
+    }
+    case "saveDebt": {
+      const { debt } = payload;
+      return unwrap(await db.rpc("save_debt", {
+        p_id: debt.id,
+        p_direction: debt.direction,
+        p_loan_type: debt.loanType ?? "Personal debt",
+        p_name: debt.name,
+        p_counterparty: debt.counterparty,
+        p_principal: debt.principal,
+        p_processing_fee: debt.processingFee,
+        p_origination_date: debt.originationDate,
+        p_annual_interest_rate: debt.annualInterestRate,
+        p_due_date: debt.dueDate,
+        p_term_months: debt.termMonths,
+        p_amortization_method: debt.amortizationMethod,
+        p_note: debt.note ?? "",
+      }));
+    }
+    case "recordDebtPayment": {
+      const { payment } = payload;
+      return unwrap(await db.rpc("record_debt_payment", {
+        p_id: payment.id,
+        p_debt_id: payment.debtId,
+        p_installment_number: payment.installmentNumber,
+        p_principal_amount: payment.principalAmount,
+        p_interest_amount: payment.interestAmount,
+        p_payment_cost: payment.paymentCost ?? 0,
+        p_payment_method: payment.paymentMethod ?? "",
+        p_reference: payment.reference ?? "",
+        p_payment_date: payment.date,
+        p_note: payment.note ?? "",
+      }));
+    }
+    case "saveRecurringExpense": {
+      const { expense } = payload;
+      return unwrap(await db.from("recurring_expenses").upsert({
+        id: expense.id,
+        user_id: userId,
+        name: expense.name,
+        category: expense.category,
+        amount: expense.amount,
+        frequency: expense.frequency,
+        due_date: expense.dueDate,
+        payment_method: expense.paymentMethod ?? "",
+        note: expense.note ?? "",
+        email_reminder: expense.emailReminder ?? true,
+      }));
+    }
+    case "deleteRecurringExpense":
+      unwrap(await db.from("recurring_expenses").delete().eq("user_id", userId).eq("id", payload.id));
+      return undefined;
+    case "recordRecurringExpensePayments": {
+      const { payments } = payload;
+      return unwrap(await db.rpc("record_recurring_expense_payments", {
+        p_recurring_expense_id: payments[0].recurringExpenseId,
+        p_payments: payments.map((payment) => ({
+          id: payment.id,
+          amount: payment.amount,
+          cost: payment.cost ?? 0,
+          payment_date: payment.date,
+          payment_method: payment.paymentMethod ?? "",
+          reference: payment.reference ?? "",
+          note: payment.note ?? "",
+        })),
+      }));
+    }
+    case "deleteHolding":
+      unwrap(await db.from("holdings").delete().eq("user_id", userId).eq("id", payload.id));
+      return undefined;
+    case "saveCategory":
+      return unwrap(await db.from("custom_categories").insert({
+        user_id: userId,
+        type: payload.type,
+        name: payload.name,
+      }));
+    case "saveCurrency":
+      return unwrap(await db.from("profiles").upsert({ user_id: userId, currency: payload.currency }));
+    case "saveBeneficiary":
+      return unwrap(await db.from("beneficiaries").upsert({
+        user_id: userId,
+        name: payload.name,
+      }, { onConflict: "user_id,name" }).select("name").single());
+    default:
+      throw new Error(`Unknown queued ledger operation: ${kind}`);
+  }
 }
 
-export async function saveTransactions(userId, transactions) {
-  return unwrap(await client().from("transactions").upsert(transactions.map((transaction) => transactionRow(userId, transaction))));
+async function runOrQueue(userId, kind, payload, offlineResult) {
+  if (!isOnline() || await getPendingLedgerOperationCount(userId) > 0) {
+    await enqueueLedgerOperation(userId, kind, payload);
+    return offlineResult();
+  }
+  try {
+    return await executeOnlineOperation(kind, userId, payload);
+  } catch (error) {
+    if (!isNetworkFailure(error)) throw error;
+    await enqueueLedgerOperation(userId, kind, payload);
+    return offlineResult();
+  }
 }
 
-export async function saveBudget(userId, budget) {
-  return unwrap(await client().from("budgets").upsert({
-    id: budget.id,
-    user_id: userId,
-    category: budget.category,
-    amount_limit: budget.limit,
-  }));
+export async function syncPendingLedgerOperations(userId) {
+  if (!isOnline()) return { synced: 0, pending: await getPendingLedgerOperationCount(userId) };
+
+  const operations = await getPendingLedgerOperations(userId);
+  let synced = 0;
+  for (const operation of operations) {
+    try {
+      await executeOnlineOperation(operation.kind, userId, operation.payload);
+    } catch (error) {
+      if (!(operation.kind === "saveCategory" && error?.code === "23505")) throw error;
+    }
+    await removePendingLedgerOperation(userId, operation.id);
+    synced += 1;
+  }
+  return { synced, pending: await getPendingLedgerOperationCount(userId) };
 }
 
-export async function deleteBudget(userId, id) {
-  unwrap(await client().from("budgets").delete().eq("user_id", userId).eq("id", id));
+export async function getPendingLedgerCount(userId) {
+  return getPendingLedgerOperationCount(userId);
 }
 
-export async function saveGoal(goal) {
-  unwrap(await client().rpc("save_goal", {
-    p_id: goal.id,
-    p_name: goal.name,
-    p_target: goal.target,
-    p_transaction_ids: goal.transactionIds,
-    p_recurring_contribution: goal.recurringContribution ?? false,
-    p_contribution_amount: goal.recurringContribution ? goal.contributionAmount : null,
-    p_contribution_frequency: goal.contributionFrequency ?? "monthly",
-    p_archived: goal.archived ?? false,
-    p_is_regular_savings: goal.isRegularSavings ?? false,
-  }));
+export function saveTransaction(userId, transaction) {
+  return runOrQueue(userId, "saveTransaction", { transaction }, () => undefined);
 }
 
-export async function saveHolding(userId, holding) {
-  return unwrap(await client().from("holdings").upsert({
-    id: holding.id,
-    user_id: userId,
-    name: holding.name,
-    symbol: holding.symbol ?? "",
-    category: holding.category,
-    units: holding.units,
-    cost_basis: holding.costBasis,
-    current_value: holding.currentValue,
-  }));
+export function saveTransactions(userId, transactions) {
+  return runOrQueue(userId, "saveTransactions", { transactions }, () => undefined);
 }
 
-export async function saveDebt(userId, debt) {
-  return unwrap(await client().rpc("save_debt", {
-    p_id: debt.id,
-    p_direction: debt.direction,
-    p_loan_type: debt.loanType ?? "Personal debt",
-    p_name: debt.name,
-    p_counterparty: debt.counterparty,
-    p_principal: debt.principal,
-    p_processing_fee: debt.processingFee,
-    p_origination_date: debt.originationDate,
-    p_annual_interest_rate: debt.annualInterestRate,
-    p_due_date: debt.dueDate,
-    p_term_months: debt.termMonths,
-    p_amortization_method: debt.amortizationMethod,
-    p_note: debt.note ?? "",
-  }));
+export function saveBudget(userId, budget) {
+  return runOrQueue(userId, "saveBudget", { budget }, () => undefined);
 }
 
-export async function recordDebtPayment(payment) {
-  return unwrap(await client().rpc("record_debt_payment", {
-    p_id: payment.id,
-    p_debt_id: payment.debtId,
-    p_installment_number: payment.installmentNumber,
-    p_principal_amount: payment.principalAmount,
-    p_interest_amount: payment.interestAmount,
-    p_payment_cost: payment.paymentCost ?? 0,
-    p_payment_method: payment.paymentMethod ?? "",
-    p_reference: payment.reference ?? "",
-    p_payment_date: payment.date,
-    p_note: payment.note ?? "",
-  }));
+export function deleteBudget(userId, id) {
+  return runOrQueue(userId, "deleteBudget", { id }, () => undefined);
 }
 
-export async function saveRecurringExpense(userId, expense) {
-  return unwrap(await client().from("recurring_expenses").upsert({
-    id: expense.id,
-    user_id: userId,
-    name: expense.name,
-    category: expense.category,
-    amount: expense.amount,
-    frequency: expense.frequency,
-    due_date: expense.dueDate,
-    payment_method: expense.paymentMethod ?? "",
-    note: expense.note ?? "",
-    email_reminder: expense.emailReminder ?? true,
-  }));
+export function saveGoal(userId, goal) {
+  return runOrQueue(userId, "saveGoal", { goal }, () => undefined);
 }
 
-export async function deleteRecurringExpense(userId, id) {
-  unwrap(await client().from("recurring_expenses").delete().eq("user_id", userId).eq("id", id));
+export function saveHolding(userId, holding) {
+  return runOrQueue(userId, "saveHolding", { holding }, () => undefined);
 }
 
-export async function recordRecurringExpensePayment(payment) {
-  return unwrap(await client().rpc("record_recurring_expense_payment", {
-    p_id: payment.id,
-    p_recurring_expense_id: payment.recurringExpenseId,
-    p_amount: payment.amount,
-    p_payment_date: payment.date,
-    p_payment_method: payment.paymentMethod ?? "",
-    p_reference: payment.reference ?? "",
-    p_note: payment.note ?? "",
-  }));
+export function saveDebt(userId, debt) {
+  return runOrQueue(userId, "saveDebt", { debt }, () => debt.processingFee > 0 ? crypto.randomUUID() : null);
 }
 
-export async function recordRecurringExpensePayments(payments) {
+export function recordDebtPayment(userId, payment) {
+  return runOrQueue(userId, "recordDebtPayment", { payment }, () => (
+    payment.interestAmount > 0 || payment.paymentCost > 0 ? crypto.randomUUID() : null
+  ));
+}
+
+export function saveRecurringExpense(userId, expense) {
+  return runOrQueue(userId, "saveRecurringExpense", { expense }, () => undefined);
+}
+
+export function deleteRecurringExpense(userId, id) {
+  return runOrQueue(userId, "deleteRecurringExpense", { id }, () => undefined);
+}
+
+export function recordRecurringExpensePayments(userId, payments) {
   if (!payments.length) throw new Error("At least one recurring expense payment is required.");
   const recurringExpenseId = payments[0].recurringExpenseId;
   if (payments.some((payment) => payment.recurringExpenseId !== recurringExpenseId)) {
     throw new Error("Bulk payments must belong to the same recurring expense.");
   }
-  return unwrap(await client().rpc("record_recurring_expense_payments", {
-    p_recurring_expense_id: recurringExpenseId,
-    p_payments: payments.map((payment) => ({
-      id: payment.id,
-      amount: payment.amount,
-      cost: payment.cost ?? 0,
-      payment_date: payment.date,
-      payment_method: payment.paymentMethod ?? "",
-      reference: payment.reference ?? "",
-      note: payment.note ?? "",
-    })),
-  }));
+  return runOrQueue(userId, "recordRecurringExpensePayments", { payments }, () => (
+    payments.length === 1 ? payments[0].id : undefined
+  ));
 }
 
-export async function deleteHolding(userId, id) {
-  unwrap(await client().from("holdings").delete().eq("user_id", userId).eq("id", id));
+export function deleteHolding(userId, id) {
+  return runOrQueue(userId, "deleteHolding", { id }, () => undefined);
 }
 
-export async function saveCategory(userId, type, name) {
-  return unwrap(await client().from("custom_categories").insert({
-    user_id: userId,
-    type,
-    name,
-  }));
+export function saveCategory(userId, type, name) {
+  return runOrQueue(userId, "saveCategory", { type, name }, () => undefined);
 }
 
-export async function saveCurrency(userId, currency) {
-  return unwrap(await client().from("profiles").upsert({
-    user_id: userId,
-    currency,
-  }));
+export function saveCurrency(userId, currency) {
+  return runOrQueue(userId, "saveCurrency", { currency }, () => undefined);
 }
 
-export async function saveBeneficiary(userId, name) {
+export function saveBeneficiary(userId, name) {
   const normalizedName = name.trim();
   if (!normalizedName) throw new Error("Enter a beneficiary name.");
-  return unwrap(await client().from("beneficiaries").upsert({
-    user_id: userId,
-    name: normalizedName,
-  }, { onConflict: "user_id,name" }).select("name").single());
+  return runOrQueue(userId, "saveBeneficiary", { name: normalizedName }, () => ({ name: normalizedName }));
 }

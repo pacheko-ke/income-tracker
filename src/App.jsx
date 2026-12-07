@@ -71,7 +71,10 @@ import {
   recordRecurringExpensePayments as recordRecurringExpensePaymentsRecord,
   recordDebtPayment as recordDebtPaymentRecord,
   saveTransactions as saveTransactionsRecord,
+  getPendingLedgerCount,
+  syncPendingLedgerOperations,
 } from "./lib/ledgerRepository.js";
+import { saveLedgerSnapshot } from "./lib/offlineLedger.js";
 import {
   Area,
   AreaChart,
@@ -287,6 +290,11 @@ function App() {
   const [ledgerLoadedUserId, setLedgerLoadedUserId] = useState(null);
   const [ledgerError, setLedgerError] = useState("");
   const [ledgerRetry, setLedgerRetry] = useState(0);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState("");
   const [authError, setAuthError] = useState("");
   const [theme, setTheme] = useState(() => {
     const stored = readStoredData("ledgerly-theme-preference", null);
@@ -326,8 +334,61 @@ function App() {
   });
   const [reminderMonthKey, setReminderMonthKey] = useState(() => toDateInput(new Date()).slice(0, 7));
   const userId = session?.user?.id;
+  const syncingRef = useRef(false);
   const dismissedRemindersKey = userId ? `ledgerly-reminders-dismissed:${userId}:${reminderMonthKey}` : "";
   const reminderPromptKey = userId ? `ledgerly-reminders-opened:${userId}:${reminderMonthKey}` : "";
+
+  function applyLedgerSnapshot(ledger) {
+    setTransactions(ledger.transactions);
+    setCustomCategories(ledger.customCategories);
+    setBudgets(ledger.budgets);
+    setGoals(ledger.goals);
+    setHoldings(ledger.holdings);
+    setDebts(ledger.debts);
+    setRecurringExpenses(ledger.recurringExpenses);
+    setSavedBeneficiaries(ledger.beneficiaries);
+    setCurrency(ledger.currency);
+    setOfflineMode(Boolean(ledger.isOffline));
+  }
+
+  async function syncLedger(accountId, refreshWhenIdle = false) {
+    if (!accountId || !navigator.onLine || syncingRef.current) return;
+    syncingRef.current = true;
+    setIsSyncing(true);
+    setSyncError("");
+    try {
+      let result;
+      try {
+        result = await syncPendingLedgerOperations(accountId);
+      } catch (error) {
+        console.error("Unable to sync offline ledger changes:", error);
+        setSyncError("Some changes are still waiting to sync. They remain saved on this device; we’ll try again when your connection is available.");
+        const count = await getPendingLedgerCount(accountId).catch((countError) => {
+          console.error("Unable to read pending ledger changes:", countError);
+          return null;
+        });
+        if (count !== null) setPendingSyncCount(count);
+        return;
+      }
+
+      setPendingSyncCount(result.pending);
+      if (result.synced > 0 || refreshWhenIdle) {
+        try {
+          const ledger = await loadLedger(accountId);
+          applyLedgerSnapshot(ledger);
+          setLedgerLoadedUserId(accountId);
+        } catch (error) {
+          console.error("Could not refresh the ledger after syncing:", error);
+          setSyncError(result.pending > 0
+            ? "Some changes are still waiting to sync. They remain saved on this device; we’ll try again when your connection is available."
+            : "Your latest ledger could not be refreshed. Please try again.");
+        }
+      }
+    } finally {
+      syncingRef.current = false;
+      setIsSyncing(false);
+    }
+  }
   const dateRangeBounds = useMemo(
     () => getDateRangeBounds(range, customDateRange),
     [range, customDateRange],
@@ -382,6 +443,9 @@ function App() {
       setDismissedReminderIds([]);
       setNotificationsOpen(false);
       setLedgerLoading(false);
+      setOfflineMode(false);
+      setPendingSyncCount(0);
+      setSyncError("");
       return () => { active = false; };
     }
 
@@ -399,15 +463,7 @@ function App() {
     loadLedger(userId)
       .then((ledger) => {
         if (!active) return;
-        setTransactions(ledger.transactions);
-        setCustomCategories(ledger.customCategories);
-        setBudgets(ledger.budgets);
-        setGoals(ledger.goals);
-        setHoldings(ledger.holdings);
-        setDebts(ledger.debts);
-        setRecurringExpenses(ledger.recurringExpenses);
-        setSavedBeneficiaries(ledger.beneficiaries);
-        setCurrency(ledger.currency);
+        applyLedgerSnapshot(ledger);
         setLedgerLoadedUserId(userId);
         const tourStorageKey = `ledgerly-app-tour:${userId}`;
         if (readStoredData(tourStorageKey, null) === "completed") {
@@ -429,6 +485,68 @@ function App() {
 
     return () => { active = false; };
   }, [userId, ledgerRetry]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    let active = true;
+
+    const updatePendingCount = () => {
+      getPendingLedgerCount(userId)
+        .then((count) => { if (active) setPendingSyncCount(count); })
+        .catch((error) => console.error("Unable to read pending ledger changes:", error));
+    };
+    const handleOnline = () => {
+      setIsOnline(true);
+      syncLedger(userId, true);
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setOfflineMode(true);
+    };
+    const handleOutboxChange = (event) => {
+      if (event.detail?.userId !== userId) return;
+      updatePendingCount();
+      if (event.detail.change === "added" && navigator.onLine) syncLedger(userId);
+    };
+    const handleFocus = () => {
+      if (navigator.onLine) syncLedger(userId);
+    };
+
+    updatePendingCount();
+    getPendingLedgerCount(userId)
+      .then((count) => { if (active && count > 0 && navigator.onLine) syncLedger(userId); })
+      .catch((error) => console.error("Unable to read pending ledger changes:", error));
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("ledger-outbox-change", handleOutboxChange);
+
+    return () => {
+      active = false;
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("ledger-outbox-change", handleOutboxChange);
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId || ledgerLoadedUserId !== userId) return;
+    saveLedgerSnapshot(userId, {
+      transactions,
+      customCategories,
+      budgets,
+      goals,
+      holdings,
+      debts,
+      recurringExpenses,
+      beneficiaries: savedBeneficiaries,
+      currency,
+    }).catch((error) => {
+      console.error("Could not save an offline ledger snapshot:", error);
+      showToast("Your ledger is open, but this device could not save an offline copy.", "warning");
+    });
+  }, [userId, ledgerLoadedUserId, transactions, customCategories, budgets, goals, holdings, debts, recurringExpenses, savedBeneficiaries, currency]);
 
   useEffect(() => {
     if (!userId) return;
@@ -849,7 +967,7 @@ function App() {
 
       const debt = debts.find((item) => item.id === debtPayment.debtId);
       if (!debt || debt.direction !== "Borrowed") throw new Error("The selected borrowed loan could not be found.");
-      const interestTransactionId = await recordDebtPaymentRecord(debtPayment);
+      const interestTransactionId = await recordDebtPaymentRecord(userId, debtPayment);
       const interestTransaction = debtPayment.interestAmount > 0 ? {
         id: interestTransactionId,
         debtPaymentId: debtPayment.id,
@@ -932,7 +1050,7 @@ function App() {
       return;
     }
     try {
-      await recordRecurringExpensePaymentsRecord(payment.allocations);
+      await recordRecurringExpensePaymentsRecord(userId, payment.allocations);
       const transactionsToAdd = payment.allocations.map((allocation) => ({
         id: allocation.id,
         name: expense.name,
@@ -1019,7 +1137,7 @@ function App() {
       return transaction;
     });
     try {
-      await saveGoalRecord(goal);
+      await saveGoalRecord(userId, goal);
       setTransactions(nextTransactions);
       setGoals(nextGoals);
       setGoalModal(null);
@@ -1043,7 +1161,7 @@ function App() {
       isRegularSavings: true,
     };
     try {
-      await saveGoalRecord(updatedGoal);
+      await saveGoalRecord(userId, updatedGoal);
       setGoals((current) => current.map((item) => item.id === goal.id ? updatedGoal : item));
       showToast(`Moved "${goal.name}" to regular savings`);
     } catch (error) {
@@ -1054,7 +1172,7 @@ function App() {
   async function handleArchiveGoal(goal, archived) {
     const updatedGoal = { ...goal, archived };
     try {
-      await saveGoalRecord(updatedGoal);
+      await saveGoalRecord(userId, updatedGoal);
       setGoals((current) => current.map((item) => item.id === goal.id ? updatedGoal : item));
       showToast(archived ? "Goal archived" : "Goal restored");
     } catch (error) {
@@ -1135,7 +1253,7 @@ function App() {
     }
 
     try {
-      const interestTransactionId = await recordDebtPaymentRecord(payment);
+      const interestTransactionId = await recordDebtPaymentRecord(userId, payment);
       const interestTransaction = payment.interestAmount > 0 ? {
         id: interestTransactionId,
         debtPaymentId: payment.id,
@@ -1345,6 +1463,22 @@ function App() {
           <button className="primary-button" onClick={openAddTransaction}><Plus size={16} /> Add transaction</button>
         </div>
       </header>
+
+      {(offlineMode || !isOnline || pendingSyncCount > 0 || isSyncing || syncError) && (
+        <div className={`offline-sync-banner${syncError ? " warning" : ""}`} role="status">
+          <span>
+            {!isOnline || offlineMode
+              ? "Offline mode: changes are saved on this device."
+              : isSyncing
+                ? "Syncing your saved changes…"
+                : syncError || "Your changes are saved and synced."}
+          </span>
+          {pendingSyncCount > 0 && <strong>{pendingSyncCount} change{pendingSyncCount === 1 ? "" : "s"} waiting to sync</strong>}
+          {isOnline && (pendingSyncCount > 0 || syncError) && !isSyncing && (
+            <button type="button" onClick={() => syncLedger(userId, true)}>Retry sync</button>
+          )}
+        </div>
+      )}
 
       <main className="main-content">
         <div className="page-content">
