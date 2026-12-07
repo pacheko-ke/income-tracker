@@ -61,7 +61,6 @@ import {
   saveBudget as saveBudgetRecord,
   saveBeneficiary as saveBeneficiaryRecord,
   saveCategory as saveCategoryRecord,
-  saveCurrency,
   saveDebt as saveDebtRecord,
   saveGoal as saveGoalRecord,
   saveHolding as saveHoldingRecord,
@@ -113,15 +112,6 @@ const CATEGORY_COLORS = {
   Interest: "#9baba5",
   "Fees & charges": "#c99758",
 };
-
-const CURRENCY_OPTIONS = [
-  { code: "USD", label: "USD · US Dollar" },
-  { code: "KES", label: "KES · Kenyan Shilling" },
-  { code: "EUR", label: "EUR · Euro" },
-  { code: "GBP", label: "GBP · British Pound" },
-  { code: "CAD", label: "CAD · Canadian Dollar" },
-  { code: "AUD", label: "AUD · Australian Dollar" },
-];
 
 const PAYMENT_METHOD_OPTIONS = [
   "Cash",
@@ -283,7 +273,7 @@ function App() {
   const [debts, setDebts] = useState([]);
   const [recurringExpenses, setRecurringExpenses] = useState([]);
   const [savedBeneficiaries, setSavedBeneficiaries] = useState([]);
-  const [currency, setCurrency] = useState("KES");
+  const currency = "KES";
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [ledgerLoading, setLedgerLoading] = useState(false);
@@ -347,7 +337,6 @@ function App() {
     setDebts(ledger.debts);
     setRecurringExpenses(ledger.recurringExpenses);
     setSavedBeneficiaries(ledger.beneficiaries);
-    setCurrency(ledger.currency);
     setOfflineMode(Boolean(ledger.isOffline));
   }
 
@@ -436,7 +425,6 @@ function App() {
       setDebts([]);
       setRecurringExpenses([]);
       setSavedBeneficiaries([]);
-      setCurrency("KES");
       setLedgerLoadedUserId(null);
       setActivePage("Overview");
       setTourStep(null);
@@ -649,15 +637,6 @@ function App() {
 
   function showOperationError(action, error) {
     showToast(`${action}: ${error.message || String(error)}`);
-  }
-
-  async function updateCurrency(nextCurrency) {
-    try {
-      await saveCurrency(userId, nextCurrency);
-      setCurrency(nextCurrency);
-    } catch (error) {
-      showOperationError("Could not save currency", error);
-    }
   }
 
   async function addCategory(type, value) {
@@ -1452,15 +1431,9 @@ function App() {
           >
             {valuesHidden ? <Eye size={16} /> : <EyeOff size={16} />}
           </button>
-          <label className="workbook-currency">
-            <span>Currency</span>
-            <select value={currency} onChange={(event) => updateCurrency(event.target.value)} aria-label="Display currency">
-              {CURRENCY_OPTIONS.map((option) => <option key={option.code} value={option.code}>{option.code}</option>)}
-            </select>
-          </label>
           <span className="account-email">{session.user.email}</span>
           <button className="secondary-button" onClick={handleSignOut}>Sign out</button>
-          <button className="primary-button" onClick={openAddTransaction}><Plus size={16} /> Add transaction</button>
+          <button type="button" className="primary-button add-transaction-button" onClick={openAddTransaction}><Plus size={16} /> Add transaction</button>
         </div>
       </header>
 

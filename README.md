@@ -2,6 +2,8 @@
 
 Ledgerly - Personal Finance is a React/Vite finance tracker. User data is stored in Supabase Postgres and protected by Supabase Auth and row-level security. The Vite app can be deployed to Vercel.
 
+Financial amounts are displayed in Kenyan shillings (KES).
+
 The Overview, Transactions, and Analytics date filters include 30-day, 90-day, year-to-date, all-time, and custom From–To ranges. The default is the past 30 calendar days. Dates in the ledger display as `DD/MM/YY`.
 
 After your ledger has loaded online once, Ledgerly keeps a per-account copy in this browser and lets you view and update it offline. Offline changes are queued on this device and sync automatically when the connection returns while Ledgerly is open, or the next time you open it. The first sign-in and initial ledger download require internet access.

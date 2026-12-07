@@ -26,8 +26,6 @@ body { background: #fff; font-size: 13px; }
 .sheet-tab.active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 3px; background: #217346; content: ""; }
 .sheet-tab > span { display: inline-grid; min-width: 17px; height: 17px; place-items: center; padding: 0 4px; border-radius: 9px; color: #59645b; background: #eef1ee; font-size: 9px; }
 .workbook-actions { display: flex; align-items: center; gap: 13px; }
-.workbook-currency { display: flex; align-items: center; gap: 6px; color: #737d75; font-size: 10px; }
-.workbook-currency select { padding: 5px 20px 5px 7px; border: 1px solid #d5ddd6; border-radius: 3px; color: #46534a; background: #fff; font-size: 11px; }
 .workbook-actions .primary-button { min-height: 32px; border-radius: 3px; box-shadow: none; font-size: 11px; }
 .notification-control { position: relative; display: flex; align-items: center; }
 .notification-button { position: relative; display: grid; width: 31px; height: 31px; place-items: center; border: 1px solid transparent; border-radius: 4px; color: #58665d; background: transparent; }
@@ -256,7 +254,6 @@ html[data-theme="dark"] .transfer-person {
 
 html[data-theme="dark"] .workbook-brand span,
 html[data-theme="dark"] .sheet-tab,
-html[data-theme="dark"] .workbook-currency,
 html[data-theme="dark"] .page-heading p,
 html[data-theme="dark"] .summary-top,
 html[data-theme="dark"] .summary-footnote,
@@ -286,7 +283,6 @@ html[data-theme="dark"] .sheet-tab > span { background: #67b382; }
 html[data-theme="dark"] .sheet-tab > span { color: #102016; }
 
 html[data-theme="dark"] .theme-toggle,
-html[data-theme="dark"] .workbook-currency select,
 html[data-theme="dark"] .secondary-button,
 html[data-theme="dark"] .range-select,
 html[data-theme="dark"] .filter-select,
@@ -307,7 +303,6 @@ html[data-theme="dark"] .chart-tooltip {
 }
 
 html[data-theme="dark"] .theme-toggle,
-html[data-theme="dark"] .workbook-currency select,
 html[data-theme="dark"] .secondary-button,
 html[data-theme="dark"] .range-select,
 html[data-theme="dark"] .filter-select,
@@ -375,16 +370,15 @@ html[data-theme="dark"] .recharts-text { fill: #94a197; }
 }
 @media (max-width: 600px) {
   .workbook-header { grid-template-columns: 1fr auto; padding: 0 11px; }
-  .workbook-brand { gap: 7px; }
-  .workbook-brand span { font-size: 9px; }
+  .workbook-brand { gap: 0; }
+  .workbook-brand > div { display: none; }
   .sheet-tabs { display: grid; grid-row: 2; grid-column: 1 / -1; grid-template-columns: repeat(4, max-content); justify-content: space-between; min-height: 73px; overflow: visible; }
   .sheet-tab { min-height: 36px; flex: none; justify-content: center; padding: 0 6px; font-size: 10.5px; white-space: nowrap; }
   .workbook-actions { gap: 7px; }
   .notification-panel { top: 130px; right: 10px; }
   .notification-button { width: 28px; height: 28px; }
-  .workbook-currency > span { display: none; }
-  .workbook-currency select { padding: 5px 16px 5px 5px; font-size: 10px; }
-  .workbook-actions .primary-button { gap: 4px; min-height: 30px; padding: 0 7px; font-size: 9px; }
+  .workbook-actions .add-transaction-button { gap: 6px; min-height: 38px; padding: 0 11px; border-radius: 6px; font-size: 11px; font-weight: 700; box-shadow: 0 2px 6px rgba(33, 115, 70, .2); }
+  .workbook-actions .add-transaction-button svg { width: 17px; height: 17px; }
   .page-content { padding: 15px 10px 24px; }
   .page-heading { align-items: flex-start; gap: 10px; }
   .page-heading h1 { font-size: 19px; }
@@ -429,7 +423,7 @@ html[data-theme="dark"] .recharts-text { fill: #94a197; }
 
 body { font-size: 14px; }
 .workbook-brand strong { font-size: 14px; }
-.workbook-brand span, .workbook-currency, .workbook-currency select { font-size: 12px; }
+.workbook-brand span { font-size: 12px; }
 .sheet-tab { font-size: 13px; }
 .sheet-tab > span { font-size: 10px; }
 .workbook-actions .primary-button, .primary-button, .secondary-button { font-size: 12px; }
@@ -478,9 +472,7 @@ body { font-size: 14px; }
   .transaction-table { min-width: 700px; }
   .form-row-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sheet-tab { font-size: 10.5px; }
-  .workbook-brand span { font-size: 10px; }
-  .workbook-currency select { font-size: 11px; }
-  .workbook-actions .primary-button { font-size: 10px; }
+  .workbook-actions .add-transaction-button { font-size: 11px; }
   .page-heading h1 { font-size: 21px; }
   .page-heading p { font-size: 12px; }
   .summary-top { font-size: 11.5px; }
