@@ -713,8 +713,8 @@ begin
   if jsonb_typeof(p_payments) is distinct from 'array' then
     raise exception 'Bulk recurring expense payments must be an array';
   end if;
-  if jsonb_array_length(p_payments) < 2 then
-    raise exception 'At least two recurring expense payments are required';
+  if jsonb_array_length(p_payments) < 1 then
+    raise exception 'At least one recurring expense payment is required';
   end if;
 
   select * into v_expense
@@ -727,8 +727,12 @@ begin
 
   if exists (
     select 1
-    from jsonb_to_recordset(p_payments) as payment(id uuid, amount numeric, payment_date date)
-    where payment.id is null or payment.amount is null or payment.amount <= 0 or payment.payment_date is null
+    from jsonb_to_recordset(p_payments) as payment(id uuid, amount numeric, cost numeric, payment_date date)
+    where payment.id is null
+      or payment.amount is null
+      or payment.amount <= 0
+      or coalesce(payment.cost, 0) < 0
+      or payment.payment_date is null
   ) then
     raise exception 'Enter a valid amount, date, and ID for every payment';
   end if;
@@ -744,12 +748,13 @@ begin
     recurring_expense_id, payment_method, reference
   )
   select
-    payment.id, auth.uid(), v_expense.name, v_expense.category, 'Expense', payment.amount, 0,
+    payment.id, auth.uid(), v_expense.name, v_expense.category, 'Expense', payment.amount, coalesce(payment.cost, 0),
     payment.payment_date, coalesce(payment.note, v_expense.note), v_expense.id,
     coalesce(payment.payment_method, ''), coalesce(payment.reference, '')
   from jsonb_to_recordset(p_payments) as payment(
     id uuid,
     amount numeric,
+    cost numeric,
     payment_date date,
     payment_method text,
     reference text,

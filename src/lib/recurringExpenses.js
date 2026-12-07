@@ -46,3 +46,33 @@ export function splitRecurringAmount(amount, periodAmount, startDate, frequency)
   }
   return allocations;
 }
+
+export function allocateCostAcrossPayments(cost, payments) {
+  const costCents = Math.round((cost ?? 0) * 100);
+  const paymentCents = payments.map((payment) => Math.round(payment.amount * 100));
+  const totalPaymentCents = paymentCents.reduce((sum, amount) => sum + amount, 0);
+  if (!Number.isSafeInteger(costCents) || costCents < 0
+    || !payments.length || paymentCents.some((amount) => !Number.isSafeInteger(amount) || amount <= 0)
+    || !Number.isSafeInteger(totalPaymentCents)) {
+    throw new Error("Transaction cost and payment amounts must be valid currency amounts.");
+  }
+
+  const costShares = paymentCents.map((amount, index) => {
+    const exactCents = costCents * amount / totalPaymentCents;
+    return { index, cents: Math.floor(exactCents), fraction: exactCents % 1 };
+  });
+  let remainingCents = costCents - costShares.reduce((sum, share) => sum + share.cents, 0);
+  costShares
+    .slice()
+    .sort((left, right) => right.fraction - left.fraction)
+    .slice(0, remainingCents)
+    .forEach((share) => {
+      costShares[share.index].cents += 1;
+      remainingCents -= 1;
+    });
+
+  return payments.map((payment, index) => ({
+    ...payment,
+    cost: costShares[index].cents / 100,
+  }));
+}

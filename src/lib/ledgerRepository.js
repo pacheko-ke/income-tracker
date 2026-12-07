@@ -273,6 +273,7 @@ export async function recordRecurringExpensePayments(payments) {
     p_payments: payments.map((payment) => ({
       id: payment.id,
       amount: payment.amount,
+      cost: payment.cost ?? 0,
       payment_date: payment.date,
       payment_method: payment.paymentMethod ?? "",
       reference: payment.reference ?? "",

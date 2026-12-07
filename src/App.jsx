@@ -40,7 +40,11 @@ import {
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
 import { allocateScheduledLoanPayment, getInstallmentForDate, getNextUnpaidInstallment } from "./lib/financeReminders.js";
-import { addRecurrenceDate, splitRecurringAmount } from "./lib/recurringExpenses.js";
+import {
+  addRecurrenceDate,
+  allocateCostAcrossPayments,
+  splitRecurringAmount,
+} from "./lib/recurringExpenses.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
   deleteBudget as deleteBudgetRecord,
@@ -55,7 +59,6 @@ import {
   saveTransaction as saveTransactionRecord,
   saveRecurringExpense as saveRecurringExpenseRecord,
   deleteRecurringExpense as deleteRecurringExpenseRecord,
-  recordRecurringExpensePayment as recordRecurringExpensePaymentRecord,
   recordRecurringExpensePayments as recordRecurringExpensePaymentsRecord,
   recordDebtPayment as recordDebtPaymentRecord,
   saveTransactions as saveTransactionsRecord,
@@ -788,12 +791,13 @@ function App() {
           recurringGoal.contributionFrequency,
         )
         : [{ amount: transaction.amount, date: transaction.date }];
-      const transactionsToSave = allocations.map((allocation, index) => ({
+      const allocationsWithCost = allocateCostAcrossPayments(transaction.cost, allocations);
+      const transactionsToSave = allocationsWithCost.map((allocation, index) => ({
         ...transaction,
         id: index === 0 ? transaction.id : crypto.randomUUID(),
         amount: allocation.amount,
         date: allocation.date,
-        cost: index === 0 ? transaction.cost : 0,
+        cost: allocation.cost,
       }));
       if (transactionsToSave.length > 1) {
         await saveTransactionsRecord(userId, transactionsToSave);
@@ -917,18 +921,14 @@ function App() {
       return;
     }
     try {
-      if (payment.allocations.length > 1) {
-        await recordRecurringExpensePaymentsRecord(payment.allocations);
-      } else {
-        await recordRecurringExpensePaymentRecord(payment.allocations[0]);
-      }
+      await recordRecurringExpensePaymentsRecord(payment.allocations);
       const transactionsToAdd = payment.allocations.map((allocation) => ({
         id: allocation.id,
         name: expense.name,
         category: expense.category,
         type: "Expense",
         amount: allocation.amount,
-        cost: 0,
+        cost: allocation.cost,
         date: allocation.date,
         note: allocation.note || expense.note || "",
         isPersonTransfer: false,
@@ -1957,6 +1957,7 @@ function RecurringExpenseModal({ expense, categories, onClose, onSave }) {
 
 function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
   const [amount, setAmount] = useState(String(expense.amount));
+  const [cost, setCost] = useState("");
   const [date, setDate] = useState(toDateInput(new Date()));
   const [paymentMethod, setPaymentMethod] = useState(expense.paymentMethod ?? "");
   const [reference, setReference] = useState("");
@@ -1968,13 +1969,21 @@ function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
     event.preventDefault();
     if (isSaving) return;
     const numericAmount = Number(amount);
+    const numericCost = cost.trim() === "" ? 0 : Number(cost);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setError("Enter a payment amount greater than zero.");
       return;
     }
+    if (!Number.isFinite(numericCost) || numericCost < 0) {
+      setError("Enter a valid transaction cost.");
+      return;
+    }
     setIsSaving(true);
     try {
-      const allocations = splitRecurringAmount(numericAmount, expense.amount, date, expense.frequency);
+      const allocations = allocateCostAcrossPayments(
+        numericCost,
+        splitRecurringAmount(numericAmount, expense.amount, date, expense.frequency),
+      );
       await onSave({
         recurringExpenseId: expense.id,
         amount: numericAmount,
@@ -1982,6 +1991,7 @@ function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
           id: crypto.randomUUID(),
           recurringExpenseId: expense.id,
           amount: allocation.amount,
+          cost: allocation.cost,
           date: allocation.date,
           paymentMethod: paymentMethod.trim(),
           reference: reference.trim(),
@@ -2006,7 +2016,10 @@ function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
           <button type="button" className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={19} /></button>
         </div>
         <form onSubmit={submit}>
-          <label className="form-label">Amount <span className="field-currency">{currency}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(""); }} /></label>
+          <div className="form-row">
+            <label className="form-label">Amount <span className="field-currency">{currency}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(""); }} /></label>
+            <label className="form-label">Transaction cost <span className="optional-label">Optional · {currency}</span><input type="number" min="0" step="0.01" value={cost} onChange={(event) => { setCost(event.target.value); setError(""); }} placeholder="0.00" /></label>
+          </div>
           <label className="form-label">Payment date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
           <div className="form-row">
             <PaymentMethodField value={paymentMethod} onChange={setPaymentMethod} placeholder="Choose or enter a method" />
