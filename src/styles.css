@@ -81,6 +81,12 @@ h1, h2, p { margin-top: 0; }
 .range-select, .filter-select { display: flex; align-items: center; gap: 7px; height: 37px; padding: 0 10px; border: 1px solid #e4e9e5; border-radius: 7px; color: #758179; background: #fff; }
 .range-select select, .filter-select select { min-width: 76px; appearance: none; border: 0; outline: 0; background: transparent; color: #66736a; font-size: 10.5px; cursor: pointer; }
 .range-select > svg:last-child, .filter-select > svg:last-child { color: #9ba69e; pointer-events: none; }
+.date-range-filter { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 7px; }
+.custom-date-range { display: flex; align-items: center; gap: 6px; }
+.custom-date-range label { display: flex; align-items: center; gap: 5px; height: 37px; padding: 0 8px; border: 1px solid #e4e9e5; border-radius: 7px; background: #fff; }
+.custom-date-range label:focus-within { border-color: #b8cfbd; box-shadow: 0 0 0 2px #edf5ef; }
+.custom-date-range label > span { color: #758179; font-size: 9px; }
+.custom-date-range input { width: 116px; min-width: 0; padding: 0; border: 0; outline: 0; color: #66736a; background: transparent; font-size: 10px; }
 .demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -7px 0 20px; padding: 9px 12px; border: 1px solid #e6eee6; border-radius: 7px; color: #73847a; background: #f1f6f1; font-size: 10.5px; }
 .demo-banner > span, .demo-banner button { display: flex; align-items: center; gap: 7px; }
 .demo-banner > span svg { color: #72987e; }
@@ -168,18 +174,20 @@ h1, h2, p { margin-top: 0; }
 .empty-transactions { min-height: 255px; }
 .empty-transactions .primary-button { margin-top: 15px; }
 .all-transactions-panel { padding: 15px 18px 0; }
-.transaction-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+.transaction-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
 .search-field { display: flex; align-items: center; gap: 8px; width: min(265px, 100%); height: 36px; padding: 0 10px; border: 1px solid #e7ebe7; border-radius: 7px; color: #9aa49c; }
 .search-field:focus-within { border-color: #b8cfbd; box-shadow: 0 0 0 2px #edf5ef; }
 .search-field input { width: 100%; border: 0; outline: 0; color: #536157; background: transparent; font-size: 10px; }
 .search-field input::placeholder { color: #a5ada7; }
 .search-field button { display: grid; place-items: center; padding: 1px; border: 0; color: #909b93; background: transparent; }
-.filter-controls { display: flex; align-items: center; gap: 7px; }
+.filter-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .filter-select { height: 36px; gap: 6px; padding: 0 8px; }
 .filter-select select { min-width: 62px; font-size: 10px; }
 .category-filter select { min-width: 90px; }
 .filter-controls .range-select { height: 36px; padding: 0 8px; }
 .filter-controls .range-select select { min-width: 67px; font-size: 10px; }
+.filter-controls .custom-date-range label { height: 36px; padding: 0 7px; }
+.filter-controls .custom-date-range input { width: 108px; font-size: 9.5px; }
 .analytics-highlight { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 15px; padding: 15px 17px; border: 1px solid #e7eee7; border-radius: 9px; background: #f0f5f0; }
 .highlight-icon { display: grid; flex: 0 0 auto; place-items: center; width: 31px; height: 31px; border-radius: 9px; color: #688a70; background: #e3ede4; }
 .highlight-eyebrow { color: #8ba08e; font-size: 8.5px; font-weight: 700; letter-spacing: .9px; }
@@ -296,6 +304,7 @@ h1, h2, p { margin-top: 0; }
   .page-heading { align-items: flex-start; flex-direction: column; gap: 14px; margin-bottom: 18px; }
   .page-heading h1 { font-size: 24px; }
   .heading-actions { width: 100%; }
+  .heading-actions .date-range-filter { flex: 1; }
   .heading-actions .range-select { flex: 1; }
   .heading-actions .range-select select { flex: 1; }
   .primary-button, .secondary-button { min-height: 36px; padding: 0 11px; font-size: 10px; }
@@ -333,7 +342,11 @@ h1, h2, p { margin-top: 0; }
   .search-field { width: 100%; }
   .filter-controls { flex-wrap: wrap; }
   .filter-controls > * { flex: 1; }
+  .filter-controls .date-range-filter { flex-basis: 100%; }
   .filter-select select { flex: 1; }
+  .custom-date-range { width: 100%; }
+  .custom-date-range label { min-width: 0; flex: 1; }
+  .custom-date-range input { width: 100%; }
   .all-transactions-panel { padding: 12px 9px 0; }
   .category-filter { display: none; }
   .analytics-trend, .spending-panel { padding: 15px 13px; }

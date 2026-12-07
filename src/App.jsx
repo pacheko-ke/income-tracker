@@ -40,6 +40,7 @@ import {
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
 import { allocateScheduledLoanPayment, getInstallmentForDate, getNextUnpaidInstallment } from "./lib/financeReminders.js";
+import { getDateRangeBounds, getDefaultDateRange, isDateWithinRange } from "./lib/dateRanges.js";
 import {
   addRecurrenceDate,
   allocateCostAcrossPayments,
@@ -270,15 +271,6 @@ function getMonthLabel(date) {
   return date.toLocaleDateString(undefined, { month: "short" });
 }
 
-function getRangeStart(range) {
-  const date = new Date();
-  if (range === "30 days") date.setDate(date.getDate() - 30);
-  else if (range === "90 days") date.setDate(date.getDate() - 90);
-  else if (range === "This year") date.setMonth(0, 1);
-  else return null;
-  return toDateInput(date);
-}
-
 function App() {
   const [transactions, setTransactions] = useState([]);
   const [customCategories, setCustomCategories] = useState({ Expense: [], Income: [], Investment: [] });
@@ -303,6 +295,7 @@ function App() {
   const [activePage, setActivePage] = useState("Overview");
   const [tourStep, setTourStep] = useState(null);
   const [range, setRange] = useState("30 days");
+  const [customDateRange, setCustomDateRange] = useState(getDefaultDateRange);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("All types");
   const [categoryFilter, setCategoryFilter] = useState("All categories");
@@ -333,6 +326,10 @@ function App() {
   const userId = session?.user?.id;
   const dismissedRemindersKey = userId ? `ledgerly-reminders-dismissed:${userId}:${reminderMonthKey}` : "";
   const reminderPromptKey = userId ? `ledgerly-reminders-opened:${userId}:${reminderMonthKey}` : "";
+  const dateRangeBounds = useMemo(
+    () => getDateRangeBounds(range, customDateRange),
+    [range, customDateRange],
+  );
 
   useEffect(() => {
     if (!supabaseConfigured || !supabase) {
@@ -555,9 +552,8 @@ function App() {
   }
 
   const filteredTransactions = useMemo(() => {
-    const startDate = getRangeStart(range);
     return transactions
-      .filter((transaction) => !startDate || transaction.date >= startDate)
+      .filter((transaction) => isDateWithinRange(transaction.date, dateRangeBounds))
       .filter((transaction) => typeFilter === "All types" || transaction.type === typeFilter)
       .filter((transaction) => categoryFilter === "All categories" || transaction.category === categoryFilter)
       .filter((transaction) => {
@@ -565,18 +561,17 @@ function App() {
         return !query || `${transaction.name} ${transaction.category} ${transaction.note ?? ""} ${transaction.paymentMethod ?? ""} ${transaction.reference ?? ""} ${transaction.person ?? ""}`.toLowerCase().includes(query);
       })
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [transactions, range, typeFilter, categoryFilter, search]);
+  }, [transactions, dateRangeBounds, typeFilter, categoryFilter, search]);
 
   const totals = useMemo(() => {
-    const inRange = transactions.filter((transaction) => {
-      const startDate = getRangeStart(range);
-      return !startDate || transaction.date >= startDate;
-    });
+    const inRange = transactions.filter((transaction) =>
+      isDateWithinRange(transaction.date, dateRangeBounds),
+    );
     const income = inRange.filter((item) => item.type === "Income").reduce((sum, item) => sum + item.amount, 0);
     const expenses = inRange.filter((item) => item.type === "Expense").reduce((sum, item) => sum + item.amount, 0);
     const investments = inRange.filter((item) => item.type === "Investment").reduce((sum, item) => sum + item.amount, 0);
     return { income, expenses, investments, net: income - expenses - investments };
-  }, [transactions, range]);
+  }, [transactions, dateRangeBounds]);
 
   const monthlyData = useMemo(() => {
     return Array.from({ length: 6 }, (_, index) => {
@@ -592,7 +587,7 @@ function App() {
 
   const expenseCategories = useMemo(() => {
     const expenses = transactions
-      .filter((item) => item.type === "Expense" && (!getRangeStart(range) || item.date >= getRangeStart(range)))
+      .filter((item) => item.type === "Expense" && isDateWithinRange(item.date, dateRangeBounds))
       .reduce((groups, item) => {
         groups[item.category] = (groups[item.category] ?? 0) + item.amount;
         return groups;
@@ -600,7 +595,7 @@ function App() {
     return Object.entries(expenses)
       .map(([name, value]) => ({ name, value, color: CATEGORY_COLORS[name] ?? "#9baba5" }))
       .sort((a, b) => b.value - a.value);
-  }, [transactions, range]);
+  }, [transactions, dateRangeBounds]);
 
   const monthlySpendingByCategory = useMemo(() => {
     const now = new Date();
@@ -717,13 +712,12 @@ function App() {
   }), { costBasis: 0, currentValue: 0 }), [holdings]);
 
   const personTransfers = useMemo(() => {
-    const startDate = getRangeStart(range);
     return transactions
       .filter((transaction) => transaction.isPersonTransfer && transaction.person?.trim())
-      .filter((transaction) => !startDate || transaction.date >= startDate)
+      .filter((transaction) => isDateWithinRange(transaction.date, dateRangeBounds))
       .sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date))
       .slice(0, 10);
-  }, [transactions, range]);
+  }, [transactions, dateRangeBounds]);
 
   const biggestCategory = expenseCategories[0];
   const previousMonth = monthlyData[monthlyData.length - 2];
@@ -1355,6 +1349,8 @@ function App() {
               transactions={filteredTransactions}
               range={range}
               setRange={setRange}
+              customDateRange={customDateRange}
+              setCustomDateRange={setCustomDateRange}
               onAdd={openAddTransaction}
               onNavigate={navigate}
               onExport={exportTransactions}
@@ -1368,6 +1364,8 @@ function App() {
               currency={currency}
               range={range}
               setRange={setRange}
+              customDateRange={customDateRange}
+              setCustomDateRange={setCustomDateRange}
               search={search}
               setSearch={setSearch}
               typeFilter={typeFilter}
@@ -1404,6 +1402,8 @@ function App() {
               personTransfers={personTransfers}
               range={range}
               setRange={setRange}
+              customDateRange={customDateRange}
+              setCustomDateRange={setCustomDateRange}
               onAdd={openAddTransaction}
             />
           )}
@@ -1659,23 +1659,31 @@ function PageHeading({ eyebrow, title, description, children }) {
   );
 }
 
-function RangeSelect({ range, setRange }) {
+function RangeSelect({ range, setRange, customDateRange, setCustomDateRange }) {
   return (
-    <label className="range-select">
-      <CalendarDays size={15} />
-      <select value={range} onChange={(event) => setRange(event.target.value)} aria-label="Select date range">
-        {["30 days", "90 days", "This year", "All time"].map((item) => <option key={item}>{item}</option>)}
-      </select>
-      <ChevronDown size={14} />
-    </label>
+    <div className="date-range-filter">
+      <label className="range-select">
+        <CalendarDays size={15} />
+        <select value={range} onChange={(event) => setRange(event.target.value)} aria-label="Select date range">
+          {["30 days", "90 days", "This year", "All time", "Custom"].map((item) => <option key={item}>{item}</option>)}
+        </select>
+        <ChevronDown size={14} />
+      </label>
+      {range === "Custom" && (
+        <div className="custom-date-range" role="group" aria-label="Custom date range">
+          <label><span>From</span><input type="date" value={customDateRange.start} max={customDateRange.end || undefined} onChange={(event) => setCustomDateRange((current) => ({ ...current, start: event.target.value }))} aria-label="From date" /></label>
+          <label><span>To</span><input type="date" value={customDateRange.end} min={customDateRange.start || undefined} onChange={(event) => setCustomDateRange((current) => ({ ...current, end: event.target.value }))} aria-label="To date" /></label>
+        </div>
+      )}
+    </div>
   );
 }
 
-function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, onAdd, onNavigate, onExport, onEdit }) {
+function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, customDateRange, setCustomDateRange, onAdd, onNavigate, onExport, onEdit }) {
   return (
     <>
       <PageHeading eyebrow="YOUR MONEY, IN FOCUS" title="Overview" description="Income, spending, and investments.">
-        <RangeSelect range={range} setRange={setRange} />
+        <RangeSelect range={range} setRange={setRange} customDateRange={customDateRange} setCustomDateRange={setCustomDateRange} />
       </PageHeading>
 
       <section className="summary-grid" aria-label="Financial summary">
@@ -1802,7 +1810,7 @@ function EmptyTransactions({ onAdd }) {
   return <div className="empty-transactions"><div className="empty-chart-icon"><ArrowLeftRight size={21} /></div><strong>Your money story starts here</strong><span>Log your first transaction to see it appear in your ledger.</span><button className="primary-button" onClick={onAdd}><Plus size={16} /> Add your first transaction</button></div>;
 }
 
-function TransactionsPage({ transactions, currency, range, setRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onEdit, onImportPayslip }) {
+function TransactionsPage({ transactions, currency, range, setRange, customDateRange, setCustomDateRange, search, setSearch, typeFilter, setTypeFilter, categoryFilter, setCategoryFilter, categories, onAdd, onExport, onEdit, onImportPayslip }) {
   const uniqueCategories = [...new Set(categories)];
   return (
     <>
@@ -1818,7 +1826,7 @@ function TransactionsPage({ transactions, currency, range, setRange, search, set
           <div className="filter-controls">
             <label className="filter-select"><Filter size={15} /><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label="Filter by transaction type">{["All types", "Expense", "Income", "Investment"].map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>
             <label className="filter-select category-filter"><select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} aria-label="Filter by category">{["All categories", ...uniqueCategories].map((item) => <option key={item}>{item}</option>)}</select><ChevronDown size={13} /></label>
-            <RangeSelect range={range} setRange={setRange} />
+            <RangeSelect range={range} setRange={setRange} customDateRange={customDateRange} setCustomDateRange={setCustomDateRange} />
           </div>
         </div>
         {transactions.length ? <TransactionTable transactions={transactions} currency={currency} onEdit={onEdit} /> : (
@@ -3081,13 +3089,13 @@ function HoldingModal({ holding, currency, categories, onClose, onSave, onAddCat
   );
 }
 
-function AnalyticsPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, personTransfers, range, setRange, onAdd }) {
+function AnalyticsPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, personTransfers, range, setRange, customDateRange, setCustomDateRange, onAdd }) {
   const highestIncomeMonth = [...monthlyData].sort((a, b) => b.income - a.income)[0];
   const monthlySavingsRate = totals.income > 0 ? Math.max(0, ((totals.income - totals.expenses - totals.investments) / totals.income) * 100) : 0;
   return (
     <>
       <PageHeading eyebrow="THE BIGGER PICTURE" title="Analytics" description="Spending and income patterns.">
-        <RangeSelect range={range} setRange={setRange} />
+        <RangeSelect range={range} setRange={setRange} customDateRange={customDateRange} setCustomDateRange={setCustomDateRange} />
       </PageHeading>
       <section className="analytics-highlight">
         <div className="highlight-icon"><Sparkles size={19} /></div>
