@@ -3539,23 +3539,23 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
       setCategoryError(result.error);
       return;
     }
-
-    async function saveBeneficiary() {
-      if (!person.trim()) return;
-      setIsSavingBeneficiary(true);
-      setBeneficiaryError("");
-      try {
-        await onSaveBeneficiary(person.trim());
-      } catch (saveError) {
-        setBeneficiaryError(`Could not save beneficiary: ${saveError.message || String(saveError)}`);
-      } finally {
-        setIsSavingBeneficiary(false);
-      }
-    }
     setCategory(result.category);
     setNewCategory("");
     setShowNewCategory(false);
     setCategoryError("");
+  }
+
+  async function saveBeneficiary() {
+    if (!person.trim()) return;
+    setIsSavingBeneficiary(true);
+    setBeneficiaryError("");
+    try {
+      await onSaveBeneficiary(person.trim());
+    } catch (saveError) {
+      setBeneficiaryError(`Could not save beneficiary: ${saveError.message || String(saveError)}`);
+    } finally {
+      setIsSavingBeneficiary(false);
+    }
   }
 
   async function submit(event) {
