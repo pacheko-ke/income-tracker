@@ -40,7 +40,13 @@ import {
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
 import { allocateScheduledLoanPayment, getInstallmentForDate, getNextUnpaidInstallment } from "./lib/financeReminders.js";
-import { getDateRangeBounds, getDefaultDateRange, isDateWithinRange } from "./lib/dateRanges.js";
+import {
+  formatDate,
+  formatDateRangeLabel,
+  getDateRangeBounds,
+  getDefaultDateRange,
+  isDateWithinRange,
+} from "./lib/dateRanges.js";
 import {
   addRecurrenceDate,
   allocateCostAcrossPayments,
@@ -252,14 +258,6 @@ function formatCurrency(value, currency, compact = false) {
     maximumFractionDigits: compact ? 0 : 2,
     notation: compact ? "compact" : "standard",
   }).format(value);
-}
-
-function formatDate(value) {
-  return new Date(`${value}T12:00:00`).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 function startOfMonth(monthOffset = 0) {
@@ -1351,6 +1349,7 @@ function App() {
               setRange={setRange}
               customDateRange={customDateRange}
               setCustomDateRange={setCustomDateRange}
+              dateRangeBounds={dateRangeBounds}
               onAdd={openAddTransaction}
               onNavigate={navigate}
               onExport={exportTransactions}
@@ -1679,7 +1678,8 @@ function RangeSelect({ range, setRange, customDateRange, setCustomDateRange }) {
   );
 }
 
-function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, customDateRange, setCustomDateRange, onAdd, onNavigate, onExport, onEdit }) {
+function OverviewPage({ currency, totals, monthlyData, expenseCategories, biggestCategory, expenseChange, transactions, range, setRange, customDateRange, setCustomDateRange, dateRangeBounds, onAdd, onNavigate, onExport, onEdit }) {
+  const dateTimeline = formatDateRangeLabel(dateRangeBounds);
   return (
     <>
       <PageHeading eyebrow="YOUR MONEY, IN FOCUS" title="Overview" description="Income, spending, and investments.">
@@ -1695,7 +1695,7 @@ function OverviewPage({ currency, totals, monthlyData, expenseCategories, bigges
 
       <section className="insight-strip">
         <span className="insight-sparkle"><Sparkles size={16} /></span>
-        <div className="insight-copy"><strong>Your money has a story.</strong><span>{biggestCategory ? `${biggestCategory.name} is your biggest spending category at ${formatCurrency(biggestCategory.value, currency)} this period.` : "Add a few transactions and your personal spending insights will show up here."}</span></div>
+        <div className="insight-copy"><strong>Your money has a story.</strong><span>{biggestCategory ? `${biggestCategory.name} is your biggest spending category at ${formatCurrency(biggestCategory.value, currency)} ${dateTimeline}.` : "Add a few transactions and your personal spending insights will show up here."}</span></div>
         <button onClick={() => onNavigate("Analytics")}>See insights <ArrowUpRight size={15} /></button>
       </section>
 

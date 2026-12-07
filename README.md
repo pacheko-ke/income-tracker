@@ -2,7 +2,7 @@
 
 Ledgerly - Personal Finance is a React/Vite finance tracker. User data is stored in Supabase Postgres and protected by Supabase Auth and row-level security. The Vite app can be deployed to Vercel.
 
-The Overview, Transactions, and Analytics date filters include 30-day, 90-day, year-to-date, all-time, and custom From–To ranges. The default is the past 30 calendar days.
+The Overview, Transactions, and Analytics date filters include 30-day, 90-day, year-to-date, all-time, and custom From–To ranges. The default is the past 30 calendar days. Dates in the ledger display as `DD/MM/YY`.
 
 ## Set up Supabase
 

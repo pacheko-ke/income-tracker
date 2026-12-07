@@ -32,3 +32,18 @@ export function getDateRangeBounds(range, customDateRange, today = new Date()) {
 export function isDateWithinRange(date, bounds) {
   return (!bounds.start || date >= bounds.start) && (!bounds.end || date <= bounds.end);
 }
+
+export function formatDate(value) {
+  const date = new Date(`${value}T12:00:00`);
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const year = String(date.getFullYear()).slice(-2);
+  return `${day}/${month}/${year}`;
+}
+
+export function formatDateRangeLabel(bounds) {
+  if (bounds.start && bounds.end) return `from ${formatDate(bounds.start)} to ${formatDate(bounds.end)}`;
+  if (bounds.start) return `from ${formatDate(bounds.start)} onward`;
+  if (bounds.end) return `through ${formatDate(bounds.end)}`;
+  return "across all dates";
+}
