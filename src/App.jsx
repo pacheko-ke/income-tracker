@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowDownRight,
@@ -40,7 +40,7 @@ import {
 import { supabase, supabaseConfigured } from "./lib/supabase.js";
 import { createAmortizationSchedule } from "./lib/amortization.js";
 import { allocateScheduledLoanPayment, getInstallmentForDate, getNextUnpaidInstallment } from "./lib/financeReminders.js";
-import { addRecurrenceDate } from "./lib/recurringExpenses.js";
+import { addRecurrenceDate, splitRecurringAmount } from "./lib/recurringExpenses.js";
 import { getBudgetWarning } from "./lib/budgetWarnings.js";
 import {
   deleteBudget as deleteBudgetRecord,
@@ -56,7 +56,9 @@ import {
   saveRecurringExpense as saveRecurringExpenseRecord,
   deleteRecurringExpense as deleteRecurringExpenseRecord,
   recordRecurringExpensePayment as recordRecurringExpensePaymentRecord,
+  recordRecurringExpensePayments as recordRecurringExpensePaymentsRecord,
   recordDebtPayment as recordDebtPaymentRecord,
+  saveTransactions as saveTransactionsRecord,
 } from "./lib/ledgerRepository.js";
 import {
   Area,
@@ -104,6 +106,18 @@ const CURRENCY_OPTIONS = [
   { code: "GBP", label: "GBP · British Pound" },
   { code: "CAD", label: "CAD · Canadian Dollar" },
   { code: "AUD", label: "AUD · Australian Dollar" },
+];
+
+const PAYMENT_METHOD_OPTIONS = [
+  "Cash",
+  "M-Pesa",
+  "Airtel Money",
+  "Bank transfer",
+  "Debit card",
+  "Credit card",
+  "Cheque",
+  "Payroll deduction",
+  "PayPal",
 ];
 
 const APP_TOUR_STEPS = [
@@ -764,14 +778,41 @@ function App() {
   async function handleSaveTransaction(transaction) {
     const isEditing = transactions.some((item) => item.id === transaction.id);
     try {
-      await saveTransactionRecord(userId, transaction);
+      const recurringGoal = goals.find((goal) => goal.id === transaction.goalId);
+      const allocations = !isEditing && transaction.type === "Investment" && recurringGoal?.recurringContribution
+        && transaction.amount > recurringGoal.contributionAmount
+        ? splitRecurringAmount(
+          transaction.amount,
+          recurringGoal.contributionAmount,
+          transaction.date,
+          recurringGoal.contributionFrequency,
+        )
+        : [{ amount: transaction.amount, date: transaction.date }];
+      const transactionsToSave = allocations.map((allocation, index) => ({
+        ...transaction,
+        id: index === 0 ? transaction.id : crypto.randomUUID(),
+        amount: allocation.amount,
+        date: allocation.date,
+        cost: index === 0 ? transaction.cost : 0,
+      }));
+      if (transactionsToSave.length > 1) {
+        await saveTransactionsRecord(userId, transactionsToSave);
+      } else {
+        await saveTransactionRecord(userId, transaction);
+      }
       const warning = getBudgetWarning(transaction, transactions, budgets);
       setTransactions((current) => isEditing
         ? current.map((item) => item.id === transaction.id ? transaction : item)
-        : [transaction, ...current]);
+        : [...transactionsToSave, ...current]);
       closeTransactionModal();
       showToast(
-        warning ? budgetWarningMessage(warning) : isEditing ? "Transaction updated" : "Transaction added",
+        warning
+          ? budgetWarningMessage(warning)
+          : isEditing
+            ? "Transaction updated"
+            : transactionsToSave.length > 1
+              ? `${transactionsToSave.length} goal contributions allocated across scheduled periods`
+              : "Transaction added",
         warning ? "warning" : "success",
       );
     } catch (error) {
@@ -876,31 +917,43 @@ function App() {
       return;
     }
     try {
-      await recordRecurringExpensePaymentRecord(payment);
-      const transaction = {
-        id: payment.id,
+      if (payment.allocations.length > 1) {
+        await recordRecurringExpensePaymentsRecord(payment.allocations);
+      } else {
+        await recordRecurringExpensePaymentRecord(payment.allocations[0]);
+      }
+      const transactionsToAdd = payment.allocations.map((allocation) => ({
+        id: allocation.id,
         name: expense.name,
         category: expense.category,
         type: "Expense",
-        amount: payment.amount,
+        amount: allocation.amount,
         cost: 0,
-        date: payment.date,
-        note: payment.note || expense.note || "",
+        date: allocation.date,
+        note: allocation.note || expense.note || "",
         isPersonTransfer: false,
         person: "",
         goalId: "",
         debtPaymentId: "",
         debtProcessingFeeDebtId: "",
         recurringExpenseId: expense.id,
-        paymentMethod: payment.paymentMethod,
-        reference: payment.reference,
-      };
-      setTransactions((current) => [transaction, ...current]);
+        paymentMethod: allocation.paymentMethod,
+        reference: allocation.reference,
+      }));
+      setTransactions((current) => [...transactionsToAdd, ...current]);
       setRecurringExpenses((current) => current.map((item) => item.id === expense.id
-        ? { ...item, dueDate: addRecurrenceDate(item.dueDate, item.frequency) }
+        ? {
+          ...item,
+          dueDate: payment.allocations.reduce(
+            (dueDate) => addRecurrenceDate(dueDate, item.frequency),
+            item.dueDate,
+          ),
+        }
         : item));
       setRecurringPaymentModal(null);
-      showToast("Recurring expense payment recorded");
+      showToast(payment.allocations.length > 1
+        ? `${payment.allocations.length} recurring payments allocated across scheduled periods`
+        : "Recurring expense payment recorded");
     } catch (error) {
       showOperationError("Could not record recurring expense payment", error);
     }
@@ -1777,6 +1830,19 @@ function TransactionsPage({ transactions, currency, range, setRange, search, set
   );
 }
 
+function PaymentMethodField({ label = "Payment method", value, onChange, optional = false, placeholder }) {
+  const optionsId = useId();
+  return (
+    <label className="form-label">
+      {label} {optional && <span className="optional-label">Optional</span>}
+      <input list={optionsId} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />
+      <datalist id={optionsId}>
+        {PAYMENT_METHOD_OPTIONS.map((method) => <option key={method} value={method} />)}
+      </datalist>
+    </label>
+  );
+}
+
 function RecurringExpensesPage({ expenses, currency, onAdd, onEdit, onDelete, onRecordPayment }) {
   const today = toDateInput(new Date());
   return (
@@ -1874,7 +1940,7 @@ function RecurringExpenseModal({ expense, categories, onClose, onSave }) {
             <label className="form-label">Frequency<select value={frequency} onChange={(event) => setFrequency(event.target.value)}><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
             <label className="form-label">Next due date<input type="date" value={dueDate} onChange={(event) => { setDueDate(event.target.value); setError(""); }} required /></label>
           </div>
-          <label className="form-label">Usual payment method <span className="optional-label">Optional</span><input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, bank transfer" /></label>
+          <PaymentMethodField label="Usual payment method" value={paymentMethod} onChange={setPaymentMethod} optional placeholder="Choose or enter a method" />
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional details" /></label>
           <label className="person-transfer-toggle recurring-reminder-toggle"><input type="checkbox" checked={emailReminder} onChange={(event) => setEmailReminder(event.target.checked)} /><span>Email me if this payment is still unpaid on its due date</span></label>
           {error && <div className="form-error">{error}</div>}
@@ -1908,15 +1974,25 @@ function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
     }
     setIsSaving(true);
     try {
+      const allocations = splitRecurringAmount(numericAmount, expense.amount, date, expense.frequency);
       await onSave({
-        id: crypto.randomUUID(),
         recurringExpenseId: expense.id,
         amount: numericAmount,
-        date,
+        allocations: allocations.map((allocation) => ({
+          id: crypto.randomUUID(),
+          recurringExpenseId: expense.id,
+          amount: allocation.amount,
+          date: allocation.date,
+          paymentMethod: paymentMethod.trim(),
+          reference: reference.trim(),
+          note: note.trim(),
+        })),
         paymentMethod: paymentMethod.trim(),
         reference: reference.trim(),
         note: note.trim(),
       });
+    } catch (submitError) {
+      setError(submitError.message || "Could not split this payment.");
     } finally {
       setIsSaving(false);
     }
@@ -1933,7 +2009,7 @@ function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
           <label className="form-label">Amount <span className="field-currency">{currency}</span><input type="number" min="0.01" step="0.01" value={amount} onChange={(event) => { setAmount(event.target.value); setError(""); }} /></label>
           <label className="form-label">Payment date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
           <div className="form-row">
-            <label className="form-label">Payment method<input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, cash" /></label>
+            <PaymentMethodField value={paymentMethod} onChange={setPaymentMethod} placeholder="Choose or enter a method" />
             <label className="form-label">Transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Receipt or confirmation number" /></label>
           </div>
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} /></label>
@@ -2765,7 +2841,7 @@ function DebtPaymentModal({ debt, installment, currency, onClose, onSave }) {
           )}
           <label className="form-label">Payment date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
           <div className="form-row">
-            <label className="form-label">Payment method<input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, bank transfer" /></label>
+            <PaymentMethodField value={paymentMethod} onChange={setPaymentMethod} placeholder="Choose or enter a method" />
             <label className="form-label">Transaction reference<input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Receipt or confirmation number" /></label>
           </div>
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or reference" /></label>
@@ -3524,7 +3600,7 @@ function TransactionModal({ transaction, initialValues = {}, beneficiaries = [],
             </div>
           )}
           <div className="form-row">
-            <label className="form-label">Payment method <span className="optional-label">Optional</span><input value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)} placeholder="e.g. M-Pesa, bank transfer, cash" /></label>
+            <PaymentMethodField value={paymentMethod} onChange={setPaymentMethod} optional placeholder="Choose or enter a method" />
             <label className="form-label">Transaction reference <span className="optional-label">Optional</span><input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Receipt or confirmation number" /></label>
           </div>
           <label className="form-label">Note <span className="optional-label">Optional</span><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add a note or merchant" /></label>

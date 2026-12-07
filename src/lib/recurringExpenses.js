@@ -26,3 +26,23 @@ export function addRecurrenceDate(value, frequency) {
   }
   return date.toISOString().slice(0, 10);
 }
+
+export function splitRecurringAmount(amount, periodAmount, startDate, frequency) {
+  const amountCents = Math.round(amount * 100);
+  const periodCents = Math.round(periodAmount * 100);
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0
+    || !Number.isSafeInteger(periodCents) || periodCents <= 0) {
+    throw new Error("Payment and recurring amounts must be valid positive currency amounts.");
+  }
+
+  const allocations = [];
+  let remainingCents = amountCents;
+  let date = startDate;
+  while (remainingCents > 0) {
+    const allocationCents = Math.min(remainingCents, periodCents);
+    allocations.push({ amount: allocationCents / 100, date });
+    remainingCents -= allocationCents;
+    if (remainingCents > 0) date = addRecurrenceDate(date, frequency);
+  }
+  return allocations;
+}

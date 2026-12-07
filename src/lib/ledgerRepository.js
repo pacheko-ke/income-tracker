@@ -128,8 +128,8 @@ export async function loadLedger(userId) {
   };
 }
 
-export async function saveTransaction(userId, transaction) {
-  return unwrap(await client().from("transactions").upsert({
+function transactionRow(userId, transaction) {
+  return {
     id: transaction.id,
     user_id: userId,
     name: transaction.name,
@@ -147,7 +147,15 @@ export async function saveTransaction(userId, transaction) {
     recurring_expense_id: transaction.recurringExpenseId || null,
     payment_method: transaction.paymentMethod ?? "",
     reference: transaction.reference ?? "",
-  }));
+  };
+}
+
+export async function saveTransaction(userId, transaction) {
+  return unwrap(await client().from("transactions").upsert(transactionRow(userId, transaction)));
+}
+
+export async function saveTransactions(userId, transactions) {
+  return unwrap(await client().from("transactions").upsert(transactions.map((transaction) => transactionRow(userId, transaction))));
 }
 
 export async function saveBudget(userId, budget) {
@@ -251,6 +259,25 @@ export async function recordRecurringExpensePayment(payment) {
     p_payment_method: payment.paymentMethod ?? "",
     p_reference: payment.reference ?? "",
     p_note: payment.note ?? "",
+  }));
+}
+
+export async function recordRecurringExpensePayments(payments) {
+  if (!payments.length) throw new Error("At least one recurring expense payment is required.");
+  const recurringExpenseId = payments[0].recurringExpenseId;
+  if (payments.some((payment) => payment.recurringExpenseId !== recurringExpenseId)) {
+    throw new Error("Bulk payments must belong to the same recurring expense.");
+  }
+  return unwrap(await client().rpc("record_recurring_expense_payments", {
+    p_recurring_expense_id: recurringExpenseId,
+    p_payments: payments.map((payment) => ({
+      id: payment.id,
+      amount: payment.amount,
+      payment_date: payment.date,
+      payment_method: payment.paymentMethod ?? "",
+      reference: payment.reference ?? "",
+      note: payment.note ?? "",
+    })),
   }));
 }
 

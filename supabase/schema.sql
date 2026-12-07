@@ -691,3 +691,99 @@ $$;
 
 revoke all on function public.record_recurring_expense_payment(uuid, uuid, numeric, date, text, text, text) from public, anon;
 grant execute on function public.record_recurring_expense_payment(uuid, uuid, numeric, date, text, text, text) to authenticated;
+
+create or replace function public.record_recurring_expense_payments(
+  p_recurring_expense_id uuid,
+  p_payments jsonb
+)
+returns date
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_expense public.recurring_expenses%rowtype;
+  v_payment_count integer;
+  v_index integer;
+  v_due_date date;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication is required';
+  end if;
+  if jsonb_typeof(p_payments) is distinct from 'array' then
+    raise exception 'Bulk recurring expense payments must be an array';
+  end if;
+  if jsonb_array_length(p_payments) < 2 then
+    raise exception 'At least two recurring expense payments are required';
+  end if;
+
+  select * into v_expense
+  from public.recurring_expenses
+  where id = p_recurring_expense_id and user_id = auth.uid()
+  for update;
+  if not found then
+    raise exception 'Recurring expense does not belong to the authenticated user';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_to_recordset(p_payments) as payment(id uuid, amount numeric, payment_date date)
+    where payment.id is null or payment.amount is null or payment.amount <= 0 or payment.payment_date is null
+  ) then
+    raise exception 'Enter a valid amount, date, and ID for every payment';
+  end if;
+  if (
+    select count(distinct payment.id)
+    from jsonb_to_recordset(p_payments) as payment(id uuid)
+  ) <> jsonb_array_length(p_payments) then
+    raise exception 'Every payment must have a unique ID';
+  end if;
+
+  insert into public.transactions (
+    id, user_id, name, category, type, amount, cost, transaction_date, note,
+    recurring_expense_id, payment_method, reference
+  )
+  select
+    payment.id, auth.uid(), v_expense.name, v_expense.category, 'Expense', payment.amount, 0,
+    payment.payment_date, coalesce(payment.note, v_expense.note), v_expense.id,
+    coalesce(payment.payment_method, ''), coalesce(payment.reference, '')
+  from jsonb_to_recordset(p_payments) as payment(
+    id uuid,
+    amount numeric,
+    payment_date date,
+    payment_method text,
+    reference text,
+    note text
+  );
+
+  v_payment_count := jsonb_array_length(p_payments);
+  v_due_date := v_expense.due_date;
+  for v_index in 1..v_payment_count loop
+    if v_expense.frequency = 'weekly' then
+      v_due_date := (v_due_date + interval '1 week')::date;
+    elsif v_expense.frequency = 'monthly' then
+      if v_due_date = (date_trunc('month', v_due_date::timestamp) + interval '1 month - 1 day')::date then
+        v_due_date := (date_trunc('month', v_due_date::timestamp) + interval '2 months - 1 day')::date;
+      else
+        v_due_date := (v_due_date + interval '1 month')::date;
+      end if;
+    else
+      if v_due_date = (date_trunc('month', v_due_date::timestamp) + interval '1 month - 1 day')::date then
+        v_due_date := (date_trunc('month', v_due_date::timestamp) + interval '13 months - 1 day')::date;
+      else
+        v_due_date := (v_due_date + interval '1 year')::date;
+      end if;
+    end if;
+  end loop;
+
+  update public.recurring_expenses
+  set due_date = v_due_date,
+      reminder_sent_for = null
+  where id = v_expense.id and user_id = auth.uid();
+
+  return v_due_date;
+end;
+$$;
+
+revoke all on function public.record_recurring_expense_payments(uuid, jsonb) from public, anon;
+grant execute on function public.record_recurring_expense_payments(uuid, jsonb) to authenticated;
