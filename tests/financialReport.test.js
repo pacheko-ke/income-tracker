@@ -62,3 +62,28 @@ test("uses the selected All time filter in the report title", () => {
 
   assert.equal(report.title, "Financial Report for All time");
 });
+
+test("ranks the five largest person-to-person recipients by sent amount", () => {
+  const report = buildFinancialReport({
+    currency: "KES",
+    dateRangeBounds: { start: "2026-01-01", end: "2026-01-31" },
+    transactions: [
+      { type: "Expense", name: "Send", amount: 20, cost: 2, date: "2026-01-01", isPersonTransfer: true, person: "Alice" },
+      { type: "Expense", name: "Send", amount: 25, date: "2026-01-02", isPersonTransfer: true, person: "Alice" },
+      { type: "Expense", name: "Send", amount: 40, date: "2026-01-03", isPersonTransfer: true, person: "Bob" },
+      { type: "Expense", name: "Send", amount: 30, date: "2026-01-04", isPersonTransfer: true, person: "Chris" },
+      { type: "Expense", name: "Send", amount: 20, date: "2026-01-05", isPersonTransfer: true, person: "Dana" },
+      { type: "Expense", name: "Send", amount: 10, date: "2026-01-06", isPersonTransfer: true, person: "Eli" },
+      { type: "Expense", name: "Send", amount: 5, date: "2026-01-07", isPersonTransfer: true, person: "Fay" },
+    ],
+    debts: [],
+  });
+
+  assert.deepEqual(report.topP2PSends.map(({ name, amount, count }) => ({ name, amount, count })), [
+    { name: "Alice", amount: 45, count: 2 },
+    { name: "Bob", amount: 40, count: 1 },
+    { name: "Chris", amount: 30, count: 1 },
+    { name: "Dana", amount: 20, count: 1 },
+    { name: "Eli", amount: 10, count: 1 },
+  ]);
+});

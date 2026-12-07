@@ -169,6 +169,7 @@ export function buildFinancialReport({
   const averageMonthlySpending = roundMoney(moneyOut / monthCount);
   const incomeBySource = groupBy(incomeTransactionsForAnalysis, (transaction) => transaction.category, (transaction) => transaction.amount);
   const totalExpenseTransactions = expenseTransactions.filter((transaction) => transaction.category !== FEE_CATEGORY);
+  const p2pTransactions = expenseTransactions.filter((transaction) => transaction.isPersonTransfer);
   const spendingByCategory = groupBy(
     [...expenseTransactions, ...borrowedPayments.map(({ payment }) => ({
       category: "Loan principal repayments",
@@ -194,6 +195,11 @@ export function buildFinancialReport({
     (transaction) => transaction.amount + (transaction.cost ?? 0),
   );
   const topPayees = payeeGroups.slice(0, 8);
+  const topP2PSends = groupBy(
+    p2pTransactions,
+    (transaction) => transaction.person?.trim() || transaction.name,
+    (transaction) => transaction.amount,
+  ).slice(0, 5);
   const paymentMethods = groupBy(
     reportTransactions,
     (transaction) => transaction.paymentMethod?.trim() || "Not specified",
@@ -206,7 +212,6 @@ export function buildFinancialReport({
   const smallPaymentShare = totalExpenseTransactions.length
     ? smallPayments / totalExpenseTransactions.length
     : 0;
-  const p2pTransactions = expenseTransactions.filter((transaction) => transaction.isPersonTransfer);
   const highInterestDebt = debts
     .filter((debt) => debt.direction === "Borrowed")
     .sort((left, right) => (right.annualInterestRate ?? 0) - (left.annualInterestRate ?? 0))[0];
@@ -295,6 +300,7 @@ export function buildFinancialReport({
     incomeBySource,
     spendingByCategory,
     topPayees,
+    topP2PSends,
     paymentMethods,
     monthly,
     findings,

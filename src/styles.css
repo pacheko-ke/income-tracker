@@ -426,6 +426,11 @@ h1, h2, p { margin-top: 0; }
 .report-recommendations { display: grid; gap: 7px; margin: 8px 0 0; padding-left: 19px; color: #59665d; font-size: 8.5pt; }
 .report-closing { display: flex; align-items: center; gap: 7px; margin-top: 28px; padding-top: 9px; border-top: 1px solid #e7ebe7; color: #78837b; font-size: 8pt; }
 .report-closing svg { color: #6b9474; }
+.report-spending-page .report-stat-strip { margin: 10px 0 12px; }
+.report-spending-page .report-subheading { margin: 11px 0 3px; }
+.report-spending-page .report-table { margin: 5px 0 7px; font-size: 8pt; }
+.report-spending-page .report-table th, .report-spending-page .report-table td { padding: 5px 6px; }
+.report-spending-page .report-note { margin: 7px 0; }
 @media (max-width: 650px) {
   .financial-report-backdrop { padding: 8px; }
   .financial-report-dialog { max-height: calc(100vh - 16px); }

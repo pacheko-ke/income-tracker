@@ -158,7 +158,7 @@ export default function FinancialReport({ transactions, debts, currency, dateRan
             <p className="report-note">Money out includes recorded expenses, transaction costs, and principal repaid on borrowed loans. Investment contributions are shown separately.</p>
           </ReportPage>
 
-          <ReportPage>
+          <ReportPage className="report-spending-page">
             <ReportHeader report={report} page={3} />
             <h2 className="report-page-title">2. Where the money went</h2>
             <p className="report-lead">Largest recorded spending categories and payees.</p>
@@ -186,6 +186,16 @@ export default function FinancialReport({ transactions, debts, currency, dateRan
               ]}
               rows={report.topPayees.slice(0, 5)}
               emptyMessage="No payees are available for this timeline."
+            />
+            <h3 className="report-subheading">Person-to-person transfers</h3>
+            <ReportTable
+              columns={[
+                { label: "Person", key: "name" },
+                { label: "Transfers", numeric: true, render: (row) => formatNumber(row.count) },
+                { label: "Total sent", numeric: true, render: (row) => formatCurrency(row.amount, currency) },
+              ]}
+              rows={report.topP2PSends}
+              emptyMessage="No person-to-person transfers were recorded in this timeline."
             />
             <p className="report-note">Payees are based on transaction names and person-to-person beneficiary labels. Confirm unfamiliar or recurring destinations before changing your plan.</p>
           </ReportPage>
