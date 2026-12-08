@@ -22,6 +22,7 @@ import {
   EyeOff,
   FileText,
   Filter,
+  Heart,
   HeartPulse,
   House,
   MoreHorizontal,
@@ -164,6 +165,7 @@ const APP_TOUR_STEPS = [
 
 const categoryIcons = {
   "Food & drink": Utensils,
+  GF: Heart,
   Transport: CarFront,
   Shopping: ShoppingBag,
   Housing: House,
