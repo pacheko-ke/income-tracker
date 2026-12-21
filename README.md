@@ -54,6 +54,15 @@ The **Recurring** sheet stores regular bills and subscriptions. Recording a paym
 3. Configure the function secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `REMINDER_FROM_EMAIL` (a verified Resend sender), and a strong `REMINDER_CRON_SECRET`. Never put these secrets in the frontend or source control.
 4. In Supabase Cron, schedule a daily `POST` to `https://<project-ref>.supabase.co/functions/v1/recurring-expense-reminders` and include the header `x-reminder-secret: <REMINDER_CRON_SECRET>`. Store the project URL and reminder secret in Supabase Vault if the Cron job calls the function with `pg_net`. The function skips bills already reminded for their current due date; recording payment advances the date and enables the next reminder.
 
+## Weekly and monthly emailed reports
+
+Users can enable emailed financial summaries from the mail button in the workbook header. Weekly reports are sent every Monday for the previous seven calendar days; monthly reports are sent on the 1st for the previous month.
+
+1. Re-run the latest `supabase/schema.sql` in the Supabase SQL Editor.
+2. Deploy `supabase/functions/scheduled-financial-reports/index.ts` with JWT verification disabled: `supabase functions deploy scheduled-financial-reports --no-verify-jwt`.
+3. Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `REPORT_FROM_EMAIL` (or `REMINDER_FROM_EMAIL`), and a strong `REPORT_CRON_SECRET`.
+4. Schedule a daily `POST` to `https://<project-ref>.supabase.co/functions/v1/scheduled-financial-reports` with the header `x-report-secret: <REPORT_CRON_SECRET>`. Supabase Cron runs the schedule even when no user has Ledgerly open.
+
 ## Deploy to Vercel
 
 Import the repository into Vercel and use the Vite defaults (`npm run build`, output directory `dist`). Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the Vercel project's environment variables for each deployment environment, then redeploy.

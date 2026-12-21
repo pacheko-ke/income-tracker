@@ -21,6 +21,11 @@ button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #a2cab1; outline-offset: 2px; }
 
+.report-email-modal { width: min(460px, calc(100vw - 32px)); }
+.report-email-description { margin: 0 0 18px; color: #7b887f; font-size: 12px; line-height: 1.6; }
+.report-email-description strong { color: #4f6055; }
+.report-email-modal .recurring-reminder-toggle { margin-bottom: 18px; }
+
 .app-shell { min-height: 100vh; }
 .sidebar { width: 248px; position: fixed; inset: 0 auto 0 0; z-index: 20; display: flex; flex-direction: column; padding: 26px 17px 15px; background: #fff; border-right: 1px solid #e9ece9; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 9px; color: #293832; font: 800 21px "Manrope", sans-serif; letter-spacing: -1.05px; }

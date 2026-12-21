@@ -1,7 +1,34 @@
 create table if not exists public.profiles (
   user_id uuid primary key references auth.users (id) on delete cascade,
-  currency text not null default 'KES' check (currency in ('USD', 'KES', 'EUR', 'GBP', 'CAD', 'AUD'))
+  currency text not null default 'KES' check (currency in ('USD', 'KES', 'EUR', 'GBP', 'CAD', 'AUD')),
+  report_email_enabled boolean not null default false,
+  report_frequency text not null default 'monthly' check (report_frequency in ('weekly', 'monthly')),
+  report_last_sent_at timestamptz
 );
+
+alter table public.profiles
+  add column if not exists report_email_enabled boolean not null default false,
+  add column if not exists report_frequency text not null default 'monthly',
+  add column if not exists report_last_sent_at timestamptz;
+
+alter table public.profiles
+  alter column report_email_enabled set default false,
+  alter column report_frequency set default 'monthly';
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'profiles_report_frequency_check'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_report_frequency_check
+      check (report_frequency in ('weekly', 'monthly'));
+  end if;
+end;
+$$;
 
 create table if not exists public.goals (
   id uuid primary key,

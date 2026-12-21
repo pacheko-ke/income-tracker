@@ -25,6 +25,7 @@ import {
   Heart,
   HeartPulse,
   House,
+  Mail,
   MoreHorizontal,
   Moon,
   Pencil,
@@ -75,6 +76,7 @@ import {
   recordRecurringExpensePayments as recordRecurringExpensePaymentsRecord,
   recordDebtPayment as recordDebtPaymentRecord,
   saveTransactions as saveTransactionsRecord,
+  saveReportPreferences as saveReportPreferencesRecord,
   getPendingLedgerCount,
   syncPendingLedgerOperations,
 } from "./lib/ledgerRepository.js";
@@ -316,6 +318,9 @@ function App() {
   const [recurringExpenseModal, setRecurringExpenseModal] = useState(null);
   const [recurringPaymentModal, setRecurringPaymentModal] = useState(null);
   const [financialReportOpen, setFinancialReportOpen] = useState(false);
+  const [reportEmailSettingsOpen, setReportEmailSettingsOpen] = useState(false);
+  const [reportEmailEnabled, setReportEmailEnabled] = useState(false);
+  const [reportFrequency, setReportFrequency] = useState("monthly");
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState("success");
   const [dismissedReminderIds, setDismissedReminderIds] = useState([]);
@@ -343,6 +348,8 @@ function App() {
     setDebts(ledger.debts);
     setRecurringExpenses(ledger.recurringExpenses);
     setSavedBeneficiaries(ledger.beneficiaries);
+    setReportEmailEnabled(Boolean(ledger.reportEmailEnabled));
+    setReportFrequency(ledger.reportFrequency === "weekly" ? "weekly" : "monthly");
     setOfflineMode(Boolean(ledger.isOffline));
   }
 
@@ -431,6 +438,8 @@ function App() {
       setDebts([]);
       setRecurringExpenses([]);
       setSavedBeneficiaries([]);
+      setReportEmailEnabled(false);
+      setReportFrequency("monthly");
       setLedgerLoadedUserId(null);
       setActivePage("Overview");
       setTourStep(null);
@@ -536,11 +545,13 @@ function App() {
       recurringExpenses,
       beneficiaries: savedBeneficiaries,
       currency,
+      reportEmailEnabled,
+      reportFrequency,
     }).catch((error) => {
       console.error("Could not save an offline ledger snapshot:", error);
       showToast("Your ledger is open, but this device could not save an offline copy.", "warning");
     });
-  }, [userId, ledgerLoadedUserId, transactions, customCategories, budgets, goals, holdings, debts, recurringExpenses, savedBeneficiaries, currency]);
+  }, [userId, ledgerLoadedUserId, transactions, customCategories, budgets, goals, holdings, debts, recurringExpenses, savedBeneficiaries, currency, reportEmailEnabled, reportFrequency]);
 
   useEffect(() => {
     if (!userId) return;
@@ -790,13 +801,16 @@ function App() {
     });
 
     const today = toDateInput(new Date());
+    const todayDate = new Date(`${today}T00:00:00`);
     recurringExpenses.forEach((expense) => {
-      if (expense.dueDate > today) return;
+      const dueDate = new Date(`${expense.dueDate}T00:00:00`);
+      const daysUntilDue = Math.round((dueDate - todayDate) / 86400000);
+      if (!Number.isFinite(daysUntilDue) || daysUntilDue < 0 || daysUntilDue > 3) return;
       reminders.push({
         id: `recurring:${expense.id}:${expense.dueDate}`,
         kind: "Recurring expense",
         title: `${expense.name} is due`,
-        description: `${formatCurrency(expense.amount, currency)} was due ${formatDate(expense.dueDate)}. Record the payment when paid.`,
+        description: `${formatCurrency(expense.amount, currency)} is due ${formatDate(expense.dueDate)}. Record the payment when paid.`,
         actionLabel: "Record payment",
         recurringExpense: expense,
       });
@@ -1361,6 +1375,20 @@ function App() {
     if (monthlyWrapReplayAvailable) setMonthlyWrapOpen(true);
   }
 
+  async function handleSaveReportPreferences(enabled, frequency) {
+    try {
+      await saveReportPreferencesRecord(userId, enabled, frequency);
+      setReportEmailEnabled(enabled);
+      setReportFrequency(frequency);
+      setReportEmailSettingsOpen(false);
+      showToast(enabled
+        ? `${frequency === "weekly" ? "Weekly" : "Monthly"} financial reports enabled.`
+        : "Email financial reports disabled.");
+    } catch (error) {
+      showToast(error.message || "Could not save report email preferences.", "warning");
+    }
+  }
+
   async function handleSignOut() {
     try {
       const { error } = await supabase.auth.signOut();
@@ -1413,6 +1441,15 @@ function App() {
               <Download size={15} /> Install app
             </button>
           )}
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setReportEmailSettingsOpen(true)}
+            aria-label="Configure emailed financial reports"
+            title="Emailed financial reports"
+          >
+            <Mail size={16} />
+          </button>
           <div className="notification-control">
             <button
               type="button"
@@ -1624,6 +1661,15 @@ function App() {
       {recurringPaymentModal && <RecurringPaymentModal expense={recurringPaymentModal} currency={currency} onClose={() => setRecurringPaymentModal(null)} onSave={handleRecordRecurringPayment} />}
       {monthlyWrapOpen && <MonthlyWrapModal period={monthlyWrapPeriod} summary={monthlyWrapSummary} currency={currency} onClose={dismissMonthlyWrap} />}
       {financialReportOpen && <FinancialReport transactions={transactions} debts={debts} currency={currency} dateRangeBounds={dateRangeBounds} onClose={() => setFinancialReportOpen(false)} />}
+      {reportEmailSettingsOpen && (
+        <ReportEmailSettingsModal
+          email={session?.user?.email ?? ""}
+          enabled={reportEmailEnabled}
+          frequency={reportFrequency}
+          onClose={() => setReportEmailSettingsOpen(false)}
+          onSave={handleSaveReportPreferences}
+        />
+      )}
       {tourStep !== null && (
         <AppTour
           step={APP_TOUR_STEPS[tourStep]}
@@ -1642,6 +1688,62 @@ function App() {
           {toast}
         </div>
       )}
+    </div>
+  );
+}
+
+function ReportEmailSettingsModal({ email, enabled, frequency, onClose, onSave }) {
+  const [emailEnabled, setEmailEnabled] = useState(enabled);
+  const [emailFrequency, setEmailFrequency] = useState(frequency);
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setIsSaving(true);
+    await onSave(emailEnabled, emailFrequency);
+    setIsSaving(false);
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="modal report-email-modal" role="dialog" aria-modal="true" aria-labelledby="report-email-title">
+        <form onSubmit={handleSubmit}>
+          <div className="modal-header">
+            <div>
+              <span className="eyebrow">EMAIL SUMMARY</span>
+              <h2 id="report-email-title">Financial reports</h2>
+            </div>
+            <button type="button" className="modal-close" onClick={onClose} aria-label="Close report settings"><X size={16} /></button>
+          </div>
+          <div className="modal-body">
+            <p className="report-email-description">
+              Send a plain-text cash-flow summary to <strong>{email}</strong>.
+            </p>
+            <label className="person-transfer-toggle recurring-reminder-toggle">
+              <input
+                type="checkbox"
+                checked={emailEnabled}
+                onChange={(event) => setEmailEnabled(event.target.checked)}
+              />
+              <span>Mail me financial reports</span>
+            </label>
+            <label className="form-label">
+              Report frequency
+              <select value={emailFrequency} onChange={(event) => setEmailFrequency(event.target.value)} disabled={!emailEnabled}>
+                <option value="weekly">Weekly — every Monday</option>
+                <option value="monthly">Monthly — on the 1st</option>
+              </select>
+            </label>
+          </div>
+          <div className="modal-footer">
+            <span><span className="private-dot" /> Sent securely by Ledgerly</span>
+            <button type="button" className="secondary-button" onClick={onClose} disabled={isSaving}>Cancel</button>
+            <button type="submit" className="primary-button" disabled={isSaving}>
+              {isSaving ? "Saving…" : "Save preference"}
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

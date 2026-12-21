@@ -30,7 +30,7 @@ async function loadRemoteLedger(userId) {
     db.from("debt_payments").select("*").eq("user_id", userId).order("payment_date", { ascending: false }),
     db.from("custom_categories").select("*").eq("user_id", userId).order("name"),
     db.from("recurring_expenses").select("*").eq("user_id", userId).order("due_date"),
-    db.from("profiles").select("currency").eq("user_id", userId).maybeSingle(),
+    db.from("profiles").select("currency,report_email_enabled,report_frequency,report_last_sent_at").eq("user_id", userId).maybeSingle(),
     db.from("beneficiaries").select("name").eq("user_id", userId).order("name"),
   ]);
   const transactionRows = unwrap(transactions);
@@ -138,6 +138,9 @@ async function loadRemoteLedger(userId) {
     beneficiaries: beneficiaryRows.map((row) => row.name),
     customCategories,
     currency: profileRow?.currency ?? "KES",
+    reportEmailEnabled: profileRow?.report_email_enabled ?? false,
+    reportFrequency: profileRow?.report_frequency ?? "monthly",
+    reportLastSentAt: profileRow?.report_last_sent_at ?? null,
   };
 }
 
@@ -312,6 +315,12 @@ async function executeOnlineOperation(kind, userId, payload) {
       }));
     case "saveCurrency":
       return unwrap(await db.from("profiles").upsert({ user_id: userId, currency: payload.currency }));
+    case "saveReportPreferences":
+      return unwrap(await db.from("profiles").upsert({
+        user_id: userId,
+        report_email_enabled: payload.reportEmailEnabled,
+        report_frequency: payload.reportFrequency,
+      }));
     case "saveBeneficiary":
       return unwrap(await db.from("beneficiaries").upsert({
         user_id: userId,
@@ -420,6 +429,15 @@ export function saveCategory(userId, type, name) {
 
 export function saveCurrency(userId, currency) {
   return runOrQueue(userId, "saveCurrency", { currency }, () => undefined);
+}
+
+export function saveReportPreferences(userId, reportEmailEnabled, reportFrequency) {
+  return runOrQueue(
+    userId,
+    "saveReportPreferences",
+    { reportEmailEnabled, reportFrequency },
+    () => undefined,
+  );
 }
 
 export function saveBeneficiary(userId, name) {
