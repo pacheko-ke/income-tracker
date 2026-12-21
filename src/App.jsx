@@ -601,6 +601,21 @@ function App() {
     return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
   }, []);
 
+  useEffect(() => {
+    function handleAddTransactionShortcut(event) {
+      const target = event.target;
+      const isTyping = target instanceof HTMLElement
+        && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      if (event.key.toLowerCase() !== "t" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTyping) return;
+      if (!userId || modalOpen || tourStep !== null) return;
+      event.preventDefault();
+      openAddTransaction();
+    }
+
+    window.addEventListener("keydown", handleAddTransactionShortcut);
+    return () => window.removeEventListener("keydown", handleAddTransactionShortcut);
+  }, [userId, modalOpen, tourStep]);
+
   async function installApp() {
     if (!installPrompt) return;
     await installPrompt.prompt();
