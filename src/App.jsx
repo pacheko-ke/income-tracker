@@ -805,12 +805,12 @@ function App() {
     recurringExpenses.forEach((expense) => {
       const dueDate = new Date(`${expense.dueDate}T00:00:00`);
       const daysUntilDue = Math.round((dueDate - todayDate) / 86400000);
-      if (!Number.isFinite(daysUntilDue) || daysUntilDue < 0 || daysUntilDue > 3) return;
+      if (!Number.isFinite(daysUntilDue) || daysUntilDue > 3) return;
       reminders.push({
         id: `recurring:${expense.id}:${expense.dueDate}`,
         kind: "Recurring expense",
         title: `${expense.name} is due`,
-        description: `${formatCurrency(expense.amount, currency)} is due ${formatDate(expense.dueDate)}. Record the payment when paid.`,
+        description: `${formatCurrency(expense.amount, currency)} ${daysUntilDue < 0 ? `was due ${formatDate(expense.dueDate)}` : `is due ${formatDate(expense.dueDate)}`}. Record the payment when paid.`,
         actionLabel: "Record payment",
         recurringExpense: expense,
       });
@@ -2110,14 +2110,20 @@ function PaymentMethodField({ label = "Payment method", value, onChange, optiona
 
 function RecurringExpensesPage({ expenses, currency, onAdd, onEdit, onDelete, onRecordPayment }) {
   const today = toDateInput(new Date());
+  const todayDate = new Date(`${today}T00:00:00`);
+  const visibleExpenses = expenses.filter((expense) => {
+    const dueDate = new Date(`${expense.dueDate}T00:00:00`);
+    const daysUntilDue = Math.round((dueDate - todayDate) / 86400000);
+    return Number.isFinite(daysUntilDue) && daysUntilDue <= 3;
+  });
   return (
     <>
       <PageHeading eyebrow="BILLS & SUBSCRIPTIONS" title="Recurring expenses" description="Keep regular bills on schedule and record each payment in your ledger.">
         <button type="button" className="primary-button" onClick={onAdd}><Plus size={16} /> Add recurring expense</button>
       </PageHeading>
-      {expenses.length ? (
+      {visibleExpenses.length ? (
         <section className="recurring-expense-grid">
-          {expenses.map((expense) => {
+          {visibleExpenses.map((expense) => {
             const isDue = expense.dueDate <= today;
             return (
               <article className={`panel recurring-expense-card ${isDue ? "due" : ""}`} key={expense.id}>
@@ -2141,9 +2147,9 @@ function RecurringExpensesPage({ expenses, currency, onAdd, onEdit, onDelete, on
       ) : (
         <div className="panel planning-empty">
           <div className="empty-chart-icon"><CalendarDays size={20} /></div>
-          <strong>No recurring expenses yet</strong>
-          <span>Add rent, subscriptions, or regular bills to get due-date reminders and record payments quickly.</span>
-          <button type="button" className="primary-button" onClick={onAdd}><Plus size={15} /> Add recurring expense</button>
+          <strong>{expenses.length ? "No recurring expenses due soon" : "No recurring expenses yet"}</strong>
+          <span>{expenses.length ? "Recurring expense cards appear three days before they are due and stay visible until paid." : "Add rent, subscriptions, or regular bills to get due-date reminders and record payments quickly."}</span>
+          {!expenses.length && <button type="button" className="primary-button" onClick={onAdd}><Plus size={15} /> Add recurring expense</button>}
         </div>
       )}
     </>
@@ -2880,6 +2886,8 @@ function DebtsPage({ debts, currency, onAdd, onEdit, onRecordPayment }) {
 
 function DebtModal({ debt, currency, onClose, onSave }) {
   const [direction, setDirection] = useState(debt?.direction ?? "Borrowed");
+  const builtInLoanTypes = ["Sacco", "Personal debt", "Bank loan"];
+  const [isCustomLoanType, setIsCustomLoanType] = useState(Boolean(debt?.loanType && !builtInLoanTypes.includes(debt.loanType)));
   const [loanType, setLoanType] = useState(debt?.loanType ?? "Personal debt");
   const [name, setName] = useState(debt?.name ?? "");
   const [counterparty, setCounterparty] = useState(debt?.counterparty ?? "");
@@ -2905,6 +2913,10 @@ function DebtModal({ debt, currency, onClose, onSave }) {
     const numericTerm = Number(termMonths);
     if (!name.trim() || !counterparty.trim()) {
       setError("Enter a name and the other person's or institution's name.");
+      return;
+    }
+    if (!loanType.trim()) {
+      setError("Enter a loan type.");
       return;
     }
     if (!Number.isFinite(numericPrincipal) || numericPrincipal <= 0) {
@@ -2938,7 +2950,7 @@ function DebtModal({ debt, currency, onClose, onSave }) {
       await onSave({
         id: debt?.id ?? crypto.randomUUID(),
         direction,
-        loanType,
+        loanType: loanType.trim(),
         name: name.trim(),
         counterparty: counterparty.trim(),
         principal: numericPrincipal,
@@ -2971,12 +2983,18 @@ function DebtModal({ debt, currency, onClose, onSave }) {
             </select>
           </label>
           <label className="form-label">Loan type
-            <select value={loanType} onChange={(event) => setLoanType(event.target.value)}>
+            <select value={isCustomLoanType ? "__custom" : loanType} onChange={(event) => {
+              const custom = event.target.value === "__custom";
+              setIsCustomLoanType(custom);
+              setLoanType(custom ? (builtInLoanTypes.includes(loanType) ? "" : loanType) : event.target.value);
+            }}>
               <option value="Sacco">Sacco</option>
               <option value="Personal debt">Personal debt</option>
               <option value="Bank loan">Bank loan</option>
+              <option value="__custom">Add a new type…</option>
             </select>
           </label>
+          {isCustomLoanType && <label className="form-label">New loan type<input value={loanType} onChange={(event) => setLoanType(event.target.value)} placeholder="e.g. Microfinance" maxLength={60} required /></label>}
           <div className="form-row">
             <label className="form-label">Loan name<input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="e.g. Car loan" /></label>
             <label className="form-label">Other person or institution<input value={counterparty} onChange={(event) => { setCounterparty(event.target.value); setError(""); }} placeholder="e.g. Bank or person's name" /></label>

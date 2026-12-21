@@ -132,7 +132,7 @@ create table if not exists public.debts (
   id uuid primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
   direction text not null check (direction in ('Borrowed', 'Lent')),
-  loan_type text not null default 'Personal debt' check (loan_type in ('Sacco', 'Personal debt', 'Bank loan')),
+  loan_type text not null default 'Personal debt' check (length(trim(loan_type)) > 0),
   name text not null check (length(trim(name)) > 0),
   counterparty text not null check (length(trim(counterparty)) > 0),
   principal numeric(14, 2) not null check (principal > 0),
@@ -200,7 +200,24 @@ alter table public.debt_payments
 alter table public.debt_payments
   add column if not exists reference text not null default '';
 alter table public.debts
-  add column if not exists loan_type text not null default 'Personal debt' check (loan_type in ('Sacco', 'Personal debt', 'Bank loan'));
+  add column if not exists loan_type text not null default 'Personal debt';
+
+do $$
+declare
+  constraint_row record;
+begin
+  for constraint_row in
+    select conname from pg_constraint
+    where conrelid = 'public.debts'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%loan_type%'
+  loop
+    execute format('alter table public.debts drop constraint %I', constraint_row.conname);
+  end loop;
+  alter table public.debts
+    add constraint debts_loan_type_nonempty check (length(trim(loan_type)) > 0);
+end;
+$$;
 
 do $$
 begin
@@ -491,7 +508,7 @@ begin
   end if;
 
   if p_direction is null or p_direction not in ('Borrowed', 'Lent')
-    or p_loan_type is null or p_loan_type not in ('Sacco', 'Personal debt', 'Bank loan')
+    or p_loan_type is null or length(trim(p_loan_type)) = 0
     or length(trim(coalesce(p_name, ''))) = 0
     or length(trim(coalesce(p_counterparty, ''))) = 0
     or p_principal is null or p_principal <= 0
