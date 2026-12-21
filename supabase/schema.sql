@@ -99,6 +99,7 @@ create table if not exists public.recurring_expenses (
   name text not null check (length(trim(name)) > 0),
   category text not null,
   amount numeric(14, 2) not null check (amount > 0),
+  carry_forward numeric(14, 2) not null default 0 check (carry_forward >= 0),
   frequency text not null check (frequency in ('weekly', 'monthly', 'yearly')),
   due_date date not null,
   payment_method text not null default '',
@@ -108,6 +109,9 @@ create table if not exists public.recurring_expenses (
   created_at timestamptz not null default now(),
   unique (id, user_id)
 );
+
+alter table public.recurring_expenses
+  add column if not exists carry_forward numeric(14, 2) not null default 0 check (carry_forward >= 0);
 
 create table if not exists public.budgets (
   id uuid primary key,
@@ -838,6 +842,9 @@ declare
   v_payment_count integer;
   v_index integer;
   v_due_date date;
+  v_paid_amount numeric(14, 2);
+  v_carry_forward numeric(14, 2);
+  v_periods_covered integer;
   v_existing_count integer;
   v_matching_count integer;
 begin
@@ -934,8 +941,13 @@ begin
   );
 
   v_payment_count := jsonb_array_length(p_payments);
+  select coalesce(sum(payment.amount), 0)
+  into v_paid_amount
+  from jsonb_to_recordset(p_payments) as payment(amount numeric);
+  v_periods_covered := greatest(1, floor((v_paid_amount + v_expense.carry_forward) / v_expense.amount)::integer);
+  v_carry_forward := greatest(0, v_paid_amount + v_expense.carry_forward - (v_periods_covered * v_expense.amount));
   v_due_date := v_expense.due_date;
-  for v_index in 1..v_payment_count loop
+  for v_index in 1..v_periods_covered loop
     if v_expense.frequency = 'weekly' then
       v_due_date := (v_due_date + interval '1 week')::date;
     elsif v_expense.frequency = 'monthly' then
@@ -955,6 +967,7 @@ begin
 
   update public.recurring_expenses
   set due_date = v_due_date,
+      carry_forward = v_carry_forward,
       reminder_sent_for = null
   where id = v_expense.id and user_id = auth.uid();
 

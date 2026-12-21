@@ -1064,6 +1064,10 @@ function App() {
     }
     try {
       await recordRecurringExpensePaymentsRecord(userId, payment.allocations);
+      const periodCents = Math.round(expense.amount * 100);
+      const availableCents = Math.round(payment.amount * 100) + Math.round((expense.carryForward ?? 0) * 100);
+      const periodsCovered = Math.max(1, Math.floor(availableCents / periodCents));
+      const carryForward = Math.max(0, availableCents - periodsCovered * periodCents) / 100;
       const createdAt = new Date().toISOString();
       const transactionsToAdd = payment.allocations.map((allocation) => ({
         id: allocation.id,
@@ -1088,10 +1092,10 @@ function App() {
       setRecurringExpenses((current) => current.map((item) => item.id === expense.id
         ? {
           ...item,
-          dueDate: payment.allocations.reduce(
-            (dueDate) => addRecurrenceDate(dueDate, item.frequency),
-            item.dueDate,
+          dueDate: Array.from({ length: periodsCovered }).reduce(
+            (dueDate) => addRecurrenceDate(dueDate, item.frequency), item.dueDate,
           ),
+          carryForward,
         }
         : item));
       setRecurringPaymentModal(null);
@@ -2134,7 +2138,8 @@ function RecurringExpensesPage({ expenses, currency, onAdd, onEdit, onDelete, on
                     <button className="icon-button" onClick={() => { if (window.confirm(`Delete recurring expense “${expense.name}”?`)) onDelete(expense.id); }} aria-label={`Delete ${expense.name}`} title="Delete recurring expense"><Trash2 size={15} /></button>
                   </div>
                 </div>
-                <strong className="recurring-expense-amount">{formatCurrency(expense.amount, currency)}</strong>
+                <strong className="recurring-expense-amount">{formatCurrency(Math.max(0, expense.amount - (expense.carryForward ?? 0)), currency)}</strong>
+                {(expense.carryForward ?? 0) > 0 && <p className="recurring-next-label">Next amount after credit · {formatCurrency(expense.amount - expense.carryForward, currency)} <span>({formatCurrency(expense.carryForward, currency)} carried forward)</span></p>}
                 <p className={isDue ? "recurring-due-label" : "recurring-next-label"}>
                   {isDue ? `Due ${formatDate(expense.dueDate)} · payment not recorded` : `Next due ${formatDate(expense.dueDate)}`}
                 </p>
@@ -2185,6 +2190,7 @@ function RecurringExpenseModal({ expense, categories, onClose, onSave }) {
         amount: numericAmount,
         frequency,
         dueDate,
+        carryForward: expense.carryForward ?? 0,
         paymentMethod: paymentMethod.trim(),
         note: note.trim(),
         emailReminder,
@@ -2227,7 +2233,7 @@ function RecurringExpenseModal({ expense, categories, onClose, onSave }) {
 }
 
 function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
-  const [amount, setAmount] = useState(String(expense.amount));
+  const [amount, setAmount] = useState(String(Math.max(0.01, expense.amount - (expense.carryForward ?? 0))));
   const [cost, setCost] = useState("");
   const [date, setDate] = useState(toDateInput(new Date()));
   const [paymentMethod, setPaymentMethod] = useState(expense.paymentMethod ?? "");
@@ -2251,10 +2257,7 @@ function RecurringPaymentModal({ expense, currency, onClose, onSave }) {
     }
     setIsSaving(true);
     try {
-      const allocations = allocateCostAcrossPayments(
-        numericCost,
-        splitRecurringAmount(numericAmount, expense.amount, date, expense.frequency),
-      );
+      const allocations = allocateCostAcrossPayments(numericCost, [{ amount: numericAmount, date }]);
       await onSave({
         recurringExpenseId: expense.id,
         amount: numericAmount,
